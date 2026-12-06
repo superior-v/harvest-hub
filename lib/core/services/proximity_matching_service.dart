@@ -17,6 +17,11 @@ class RecipientCandidate {
   final bool isVerified;
   final double averageResponseMinutes; // Historical pickup speed
 
+  /// Real dispatch history: how many timed offers this NGO has been shown,
+  /// and how many it accepted. Updated by DispatchService.
+  final int dispatchOffers;
+  final int dispatchAccepts;
+
   const RecipientCandidate({
     required this.id,
     required this.name,
@@ -29,7 +34,21 @@ class RecipientCandidate {
     required this.acceptedCategories,
     this.isVerified = true,
     this.averageResponseMinutes = 15.0,
+    this.dispatchOffers = 0,
+    this.dispatchAccepts = 0,
   });
+
+  /// Built-in demo hubs are shown as examples but are not real accounts, so
+  /// they can never be sent an offer.
+  bool get isBenchmark => id.startsWith('hub_');
+
+  /// How dependable this NGO has been at answering offers, from 0 to 1.
+  ///
+  /// The dispatch model was trained on simulated scenarios, so this is the
+  /// part of the ranking that learns from what actually happens. It is a
+  /// smoothed acceptance rate: a new NGO starts at 0.67 and moves toward its
+  /// real rate as offers accumulate, so one missed offer does not sink it.
+  double get reliability => (dispatchAccepts + 2) / (dispatchOffers + 3);
 }
 
 /// Detailed Output of the Proximity & Urgency Matching Algorithm
@@ -42,6 +61,13 @@ class ProximityMatchResult {
   final String matchReason;
   final bool isOptimalRoute;
 
+  /// Whether the NGO can reach the food before its safe window closes.
+  final bool reachesInTime;
+
+  /// The exact inputs and outputs of the dispatch model for this pairing,
+  /// logged with each offer outcome so the model can be retrained on real data.
+  final Map<String, dynamic> features;
+
   const ProximityMatchResult({
     required this.recipient,
     required this.distanceKm,
@@ -50,6 +76,8 @@ class ProximityMatchResult {
     required this.urgencyStatus,
     required this.matchReason,
     this.isOptimalRoute = false,
+    this.reachesInTime = true,
+    this.features = const {},
   });
 
   String get formattedDistance {
@@ -115,6 +143,8 @@ class ProximityMatchingService {
               acceptedCategories: List<String>.from(data['acceptedCategories'] ?? ['Cooked', 'Food', 'Produce']),
               isVerified: data['isVerified'] ?? true,
               averageResponseMinutes: 15.0,
+              dispatchOffers: (data['dispatchOffers'] as num?)?.toInt() ?? 0,
+              dispatchAccepts: (data['dispatchAccepts'] as num?)?.toInt() ?? 0,
             ),
           );
         }
@@ -262,11 +292,7 @@ class ProximityMatchingService {
       final etaMinutes = estimateTravelEtaMinutes(distanceKm);
 
       // ── Scoring Components ──
-      // A. Proximity Score (Exponential distance decay, sigma = 6.0 km)
-      final double distanceScore =
-          100.0 * math.exp(-(distanceKm * distanceKm) / (2.0 * 6.0 * 6.0));
-
-      // B. Category eligibility (hard rule: hub must accept category)
+      // Category eligibility (hard rule: hub must accept category)
       final bool acceptsCategory = recipient.acceptedCategories.any((cat) =>
           cat.toLowerCase() == category.toLowerCase() ||
           cat.toLowerCase() == 'food');
@@ -323,7 +349,10 @@ class ProximityMatchingService {
       }
 
       // Priority formula from Module 4: priority = p_success * (0.5 + 0.5 * match_score)
-      final double priority = pSuccess * (0.5 + 0.5 * matchScore01);
+      // then weighted by how this NGO has actually responded to past offers.
+      final double modelPriority = pSuccess * (0.5 + 0.5 * matchScore01);
+      final double reliability = recipient.reliability;
+      final double priority = modelPriority * (0.6 + 0.4 * reliability);
       final double finalScore = (priority * 100.0).clamp(10.0, 99.4);
 
       // Urgency Tier (from Module 4 metadata)
@@ -352,6 +381,18 @@ class ProximityMatchingService {
         matchScore: double.parse(finalScore.toStringAsFixed(1)),
         urgencyStatus: urgencyStatus,
         matchReason: reason,
+        reachesInTime: inTime,
+        features: {
+          'distance_km': double.parse(distanceKm.toStringAsFixed(2)),
+          'eta_mins': etaMinutes,
+          'portions': estimatedPortions ?? 30,
+          'safe_hours': double.parse((safeRemainingHours ?? 24.0).toStringAsFixed(2)),
+          'category_id': catId,
+          'hub_capacity': recipient.beneficiaryCapacity,
+          'p_success': double.parse(pSuccess.toStringAsFixed(4)),
+          'match_score': double.parse(matchScore01.toStringAsFixed(4)),
+          'reliability': double.parse(reliability.toStringAsFixed(4)),
+        },
       ));
     }
 
@@ -368,6 +409,8 @@ class ProximityMatchingService {
         urgencyStatus: results[0].urgencyStatus,
         matchReason: results[0].matchReason,
         isOptimalRoute: true,
+        reachesInTime: results[0].reachesInTime,
+        features: results[0].features,
       );
     }
 

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:harvest/core/constants/app_constants.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
 import 'package:harvest/core/services/user_preferences_service.dart';
 import 'package:harvest/features/auth/screens/auth_gate_screen.dart';
 import 'package:harvest/features/auth/screens/login_screen.dart';
@@ -22,6 +23,7 @@ import 'package:harvest/core/theme/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(AppOverlays.onLight);
 
   try {
     // Initialize Firebase
@@ -38,7 +40,7 @@ void main() async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -64,27 +66,20 @@ class MyApp extends StatelessWidget {
         debugPrint('⚠️ Unknown route requested: ${settings.name}');
         return MaterialPageRoute(
           builder: (context) => Scaffold(
-            appBar: AppBar(title: const Text('Error')),
-            body: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.error_outline, size: 64, color: Colors.red),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Route not found: ${settings.name}',
-                    style: const TextStyle(fontSize: 16),
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                      context,
-                      '/login',
-                      (route) => false,
-                    ),
-                    child: const Text('Go to Login'),
-                  ),
-                ],
+            backgroundColor: AppColors.background,
+            body: SafeArea(
+              child: AppEmptyState(
+                icon: Icons.explore_off_outlined,
+                color: AppColors.warning,
+                title: 'Page not found',
+                message: 'Route not found: ${settings.name}',
+                actionLabel: 'Go to Login',
+                actionIcon: Icons.login_rounded,
+                onAction: () => Navigator.pushNamedAndRemoveUntil(
+                  context,
+                  '/login',
+                  (route) => false,
+                ),
               ),
             ),
           ),

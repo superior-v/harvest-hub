@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:harvest/core/constants/app_constants.dart';
 import 'package:harvest/core/services/proximity_matching_service.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
 
 /// Interactive UI Card displaying AI Proximity-Matched NGOs & Shelters
 class ProximityMatchedNgosCard extends StatelessWidget {
@@ -13,13 +16,7 @@ class ProximityMatchedNgosCard extends StatelessWidget {
     this.onSelectRecipient,
   });
 
-  static const Color _forest = Color(0xFF1A3A1F);
-  static const Color _leaf = Color(0xFF3D7A45);
-  static const Color _sprout = Color(0xFF6BBF6A);
-  static const Color _mist = Color(0xFFF3F7F0);
-  static const Color _divider = Color(0xFFDEEADE);
-  static const Color _ink = Color(0xFF0F1F12);
-  static const Color _slate = Color(0xFF6B7A6E);
+  static const RolePalette _role = RolePalette.donor;
 
   Future<void> _makePhoneCall(String phoneNumber) async {
     final uri = Uri.parse('tel:$phoneNumber');
@@ -34,269 +31,268 @@ class ProximityMatchedNgosCard extends StatelessWidget {
 
     final topMatches = matches.take(3).toList();
 
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _sprout.withValues(alpha: 0.4), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return AppCard(
+      shadow: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
+          // Header
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _leaf.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.radar_rounded, color: _leaf, size: 20),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
+              IconBadge(icon: Icons.radar_rounded, color: _role.mid, size: 38),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'AI Proximity Match Engine',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: _forest,
+                      'Nearby matches',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
+                    const SizedBox(height: 1),
                     Text(
-                      'Geodesic distance & urgency-ranked dispatch',
-                      style: TextStyle(fontSize: 11, color: _slate),
+                      'Ranked by distance and urgency',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.slate),
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _forest,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '${matches.length} Nearby Hubs',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
+              const SizedBox(width: 8),
+              StatusPill(
+                label: '${matches.length} nearby',
+                color: _role.mid,
+                icon: Icons.place_rounded,
+                dense: true,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 6),
+
+          for (var i = 0; i < topMatches.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            FadeSlideIn(
+              index: i,
+              child: _MatchRow(
+                match: topMatches[i],
+                isTop: i == 0,
+                onCall: () => _makePhoneCall(topMatches[i].recipient.phone),
+                onSelect: () {
+                  final match = topMatches[i];
+                  if (onSelectRecipient != null) {
+                    onSelectRecipient!(match.recipient);
+                  }
+                  AppSnack.success(
+                    context,
+                    'Priority dispatch requested to ${match.recipient.name}',
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MatchRow extends StatelessWidget {
+  final ProximityMatchResult match;
+  final bool isTop;
+  final VoidCallback onCall;
+  final VoidCallback onSelect;
+
+  const _MatchRow({
+    required this.match,
+    required this.isTop,
+    required this.onCall,
+    required this.onSelect,
+  });
+
+  static const RolePalette _role = RolePalette.donor;
+
+  @override
+  Widget build(BuildContext context) {
+    final score = match.matchScore.clamp(0.0, 100.0).toDouble();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isTop || match.urgencyStatus == 'CRITICAL DISPATCH') ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (isTop)
+                  const StatusPill(
+                    label: 'Best match',
+                    color: AppColors.wheatDeep,
+                    icon: Icons.star_rounded,
+                    dense: true,
                   ),
+                if (match.urgencyStatus == 'CRITICAL DISPATCH')
+                  const StatusPill(
+                    label: 'Rapid dispatch',
+                    color: AppColors.error,
+                    icon: Icons.bolt_rounded,
+                    dense: true,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+
+          // Name, type and score
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      match.recipient.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${match.recipient.organizationType} • Feeds ${match.recipient.beneficiaryCapacity}+ people',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  AnimatedCount(
+                    value: score,
+                    suffix: '%',
+                    duration: const Duration(milliseconds: 450),
+                    style: GoogleFonts.outfit(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      height: 1.1,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    'match',
+                    style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate),
+                  ),
+                ],
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          // Match score bar
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: score / 100),
+            duration: const Duration(milliseconds: 450),
+            curve: AppMotion.emphasized,
+            builder: (context, value, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: value,
+                minHeight: 5,
+                backgroundColor: AppColors.mist,
+                valueColor: AlwaysStoppedAnimation(isTop ? _role.mid : AppColors.faint),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // Distance, ETA and actions
+          Row(
+            children: [
+              Icon(Icons.near_me_rounded, size: 14, color: _role.mid),
+              const SizedBox(width: 4),
+              Text(
+                match.formattedDistance,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Icon(Icons.directions_car_rounded, size: 14, color: AppColors.mediumGray),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  match.formattedEta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate),
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Match Candidate Cards
-          ...topMatches.asMap().entries.map((entry) {
-            final index = entry.key;
-            final match = entry.value;
-            final isTop = index == 0;
-
-            return Container(
-              margin: EdgeInsets.only(bottom: index == topMatches.length - 1 ? 0 : 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isTop ? _mist : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isTop ? _leaf : _divider,
-                  width: isTop ? 1.5 : 1.0,
+          Row(
+            children: [
+              Expanded(
+                child: isTop
+                    ? FilledButton(
+                        onPressed: onSelect,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _role.mid,
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                        child: const Text('Direct alert'),
+                      )
+                    : OutlinedButton(
+                        onPressed: onSelect,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+                        ),
+                        child: const Text('Select'),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: onCall,
+                icon: Icon(Icons.phone_rounded, size: 19, color: _role.mid),
+                style: IconButton.styleFrom(
+                  backgroundColor: _role.pale,
+                  minimumSize: const Size(44, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+                  ),
                 ),
+                tooltip: 'Call hub',
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // Badge Score
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isTop ? _leaf : _slate,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '${match.matchScore.toStringAsFixed(0)}% Match',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      if (isTop)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade100,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.amber.shade700, width: 0.8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.star_rounded, size: 12, color: Colors.amber.shade900),
-                              const SizedBox(width: 3),
-                              Text(
-                                'Optimal Route',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.amber.shade900,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (match.urgencyStatus == 'CRITICAL DISPATCH')
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.red.shade100,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '⚡ Rapid Dispatch',
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.red.shade900,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-
-                  // Name & Type
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              match.recipient.name,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: _ink,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${match.recipient.organizationType} • Feeds ${match.recipient.beneficiaryCapacity}+ people',
-                              style: const TextStyle(fontSize: 11.5, color: _slate),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // Distance, ETA & Actions
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            const Icon(Icons.near_me_rounded, size: 12, color: _leaf),
-                            const SizedBox(width: 3),
-                            Text(
-                              match.formattedDistance,
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _forest),
-                            ),
-                            const SizedBox(width: 8),
-                            const Icon(Icons.directions_car_rounded, size: 12, color: _slate),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: Text(
-                                match.formattedEta,
-                                style: const TextStyle(fontSize: 11, color: _slate),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-
-                      // Phone Call Button
-                      IconButton(
-                        onPressed: () => _makePhoneCall(match.recipient.phone),
-                        icon: const Icon(Icons.phone_outlined, size: 18, color: _leaf),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                        tooltip: 'Call Hub',
-                      ),
-                      const SizedBox(width: 4),
-
-                      // Select / Dispatch Button
-                      ElevatedButton(
-                        onPressed: () {
-                          if (onSelectRecipient != null) {
-                            onSelectRecipient!(match.recipient);
-                          }
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('📍 Priority Dispatch requested to ${match.recipient.name}'),
-                              backgroundColor: _leaf,
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isTop ? _leaf : _forest,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: Text(
-                          isTop ? 'Direct Alert' : 'Select',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
+            ],
+          ),
         ],
       ),
     );

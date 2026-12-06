@@ -1,6 +1,10 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:harvest/core/constants/app_constants.dart';
 import 'package:harvest/core/services/shelf_life_predictor_service.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
 
 /// Interactive UI Card displaying dynamic AI Shelf-Life Prediction,
 /// storage condition selectors, and real-time decay countdown.
@@ -66,224 +70,288 @@ class _ShelfLifeForecastCardState extends State<ShelfLifeForecastCard> {
     return '${hours.toString().padLeft(2, '0')}h : ${minutes.toString().padLeft(2, '0')}m : ${seconds.toString().padLeft(2, '0')}s';
   }
 
+  /// Urgency mapped onto the app's reserved status colours.
+  Color _statusColor(UrgencyLevel urgency) {
+    switch (urgency) {
+      case UrgencyLevel.critical:
+        return AppColors.error;
+      case UrgencyLevel.urgent:
+      case UrgencyLevel.moderate:
+        return AppColors.warning;
+      case UrgencyLevel.stable:
+        return AppColors.success;
+      case UrgencyLevel.indefinite:
+        return AppColors.info;
+    }
+  }
+
+  IconData _statusIcon(UrgencyLevel urgency) {
+    switch (urgency) {
+      case UrgencyLevel.critical:
+        return Icons.timer_off_rounded;
+      case UrgencyLevel.urgent:
+        return Icons.bolt_rounded;
+      case UrgencyLevel.moderate:
+        return Icons.hourglass_top_rounded;
+      case UrgencyLevel.stable:
+        return Icons.eco_rounded;
+      case UrgencyLevel.indefinite:
+        return Icons.inventory_2_rounded;
+    }
+  }
+
+  /// Drops a leading emoji from service-provided copy; the icon carries it.
+  String _plain(String text) =>
+      text.replaceFirst(RegExp(r'^[^\x00-\x7F]+\s*'), '').trim();
+
+  TextStyle get _eyebrow => GoogleFonts.inter(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1,
+        color: AppColors.mediumGray,
+      );
+
   @override
   Widget build(BuildContext context) {
     final pred = widget.prediction;
-    final isCritical = pred.urgency == UrgencyLevel.critical;
+    final color = _statusColor(pred.urgency);
+    final deadline = pred.recommendedPickupDeadline;
 
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: pred.urgencyColor.withValues(alpha: 0.4),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: pred.urgencyColor.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    // Share of a 48-hour window that is still safe; anything longer reads full.
+    final windowFraction = pred.isPerishable
+        ? (_remainingDuration.inSeconds / (48 * 3600)).clamp(0.0, 1.0)
+        : 1.0;
+
+    return AppCard(
+      shadow: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
+          // Header
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: pred.urgencyColor.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isCritical ? Icons.timer_off_rounded : Icons.hourglass_top_rounded,
-                  color: pred.urgencyColor,
-                  size: 18,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
+              IconBadge(icon: _statusIcon(pred.urgency), color: color, size: 38),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'AI Dynamic Shelf-Life Engine',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1A3A1F),
-                      ),
+                      'Shelf-life forecast',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.outfit(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
                     ),
+                    const SizedBox(height: 1),
                     Text(
                       'Decay prediction (USDA / WHO standards)',
-                      style: TextStyle(fontSize: 10.5, color: Color(0xFF6B7A6E)),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.slate),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: pred.urgencyColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  pred.urgencyLabel,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 10.5,
-                  ),
-                ),
-              ),
             ],
           ),
-
           const SizedBox(height: 12),
-
-          // Live Countdown Banner
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-            decoration: BoxDecoration(
-              color: pred.urgencyColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: pred.urgencyColor.withValues(alpha: 0.2)),
+          AnimatedSwitcher(
+            duration: AppDurations.fast,
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.centerLeft,
+              children: [...previous, if (current != null) current],
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'SAFE CONSUMPTION WINDOW',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                          color: Color(0xFF6B7A6E),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          _formatTimer(),
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
-                            color: pred.urgencyColor,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text(
-                        'DEADLINE',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                          color: Color(0xFF6B7A6E),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          '${pred.recommendedPickupDeadline.hour.toString().padLeft(2, '0')}:${pred.recommendedPickupDeadline.minute.toString().padLeft(2, '0')}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F1F12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            child: StatusPill(
+              key: ValueKey(pred.urgency),
+              label: _plain(pred.urgencyLabel),
+              color: color,
+              icon: _statusIcon(pred.urgency),
             ),
           ),
 
           const SizedBox(height: 14),
 
-          // Interactive Storage Condition Selector
-          const Text(
-            'Current Storage Condition (Affects Decay Rate):',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F1F12)),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
+          // Live countdown
+          AnimatedContainer(
+            duration: AppDurations.medium,
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildStorageChip(
-                  label: 'Room Temp (25°C)',
-                  icon: Icons.wb_sunny_outlined,
-                  value: StorageCondition.roomTemperature,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'SAFE TO EAT FOR',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _eyebrow,
+                          ),
+                          const SizedBox(height: 4),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _formatTimer(),
+                              style: GoogleFonts.outfit(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                height: 1.1,
+                                color: AppColors.ink,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'PICKUP BY',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _eyebrow,
+                          ),
+                          const SizedBox(height: 4),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '${deadline.hour.toString().padLeft(2, '0')}:${deadline.minute.toString().padLeft(2, '0')}',
+                              style: GoogleFonts.outfit(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                height: 1.1,
+                                color: AppColors.ink,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                _buildStorageChip(
-                  label: 'Refrigerated (< 4°C)',
-                  icon: Icons.ac_unit_rounded,
-                  value: StorageCondition.refrigerated,
-                ),
-                const SizedBox(width: 8),
-                _buildStorageChip(
-                  label: 'Airtight Sealed',
-                  icon: Icons.lock_outline_rounded,
-                  value: StorageCondition.airtightSealed,
-                ),
+                if (pred.isPerishable) ...[
+                  const SizedBox(height: 12),
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: windowFraction),
+                    duration: const Duration(milliseconds: 450),
+                    curve: AppMotion.emphasized,
+                    builder: (context, value, _) => ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: value,
+                        minHeight: 6,
+                        backgroundColor: Colors.white,
+                        valueColor: AlwaysStoppedAnimation(color),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Now', style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate)),
+                      Text('48 h or more', style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate)),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
 
-          // Storage Tip Advice
+          // Storage condition selector
+          Text(
+            'How is it stored?',
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Storage changes how fast food decays.',
+            style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _buildStorageChip(
+                label: 'Room temp (25°C)',
+                icon: Icons.wb_sunny_outlined,
+                value: StorageCondition.roomTemperature,
+              ),
+              _buildStorageChip(
+                label: 'Refrigerated (< 4°C)',
+                icon: Icons.ac_unit_rounded,
+                value: StorageCondition.refrigerated,
+              ),
+              _buildStorageChip(
+                label: 'Airtight sealed',
+                icon: Icons.lock_outline_rounded,
+                value: StorageCondition.airtightSealed,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          // Storage tip
           Container(
-            padding: const EdgeInsets.all(10),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF3F7F0),
-              borderRadius: BorderRadius.circular(10),
+              color: AppColors.mist,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusS),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.lightbulb_outline_rounded, size: 16, color: Color(0xFF3D7A45)),
+                const Icon(Icons.lightbulb_outline_rounded, size: 16, color: AppColors.deepGreen),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    pred.optimalStorageTip,
-                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF1A3A1F), height: 1.3),
+                  child: AnimatedSwitcher(
+                    duration: AppDurations.fast,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topLeft,
+                      children: [...previous, if (current != null) current],
+                    ),
+                    child: Text(
+                      _plain(pred.optimalStorageTip),
+                      key: ValueKey(pred.optimalStorageTip),
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        color: AppColors.slate,
+                        height: 1.4,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -299,38 +367,12 @@ class _ShelfLifeForecastCardState extends State<ShelfLifeForecastCard> {
     required IconData icon,
     required StorageCondition value,
   }) {
-    final isSelected = widget.selectedStorage == value;
-    return GestureDetector(
+    return AppFilterChip(
+      label: label,
+      icon: icon,
+      color: RolePalette.donor.deep,
+      selected: widget.selectedStorage == value,
       onTap: () => widget.onStorageChanged(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF1A3A1F) : const Color(0xFFF3F7F0),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF1A3A1F) : const Color(0xFFDEEADE),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: isSelected ? Colors.white : const Color(0xFF6B7A6E),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                color: isSelected ? Colors.white : const Color(0xFF0F1F12),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

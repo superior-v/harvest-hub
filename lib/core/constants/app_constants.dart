@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 // ─── APP COLORS (CENTRALIZED DESIGN SYSTEM TOKENS) ───────────────────────────
@@ -25,6 +26,11 @@ class AppColors {
   static const Color earth = Color(0xFF8A5A3C); // Rich terracotta earth
   static const Color clayPale = Color(0xFFFAF2EB); // Light clay tint
 
+  // Wheat Gold (the grain in the logo — the single brand accent)
+  static const Color wheat = Color(0xFFEDB93C); // Ripe wheat
+  static const Color wheatDeep = Color(0xFFB07A0C); // Toasted grain (text-safe)
+  static const Color wheatPale = Color(0xFFFCF4DD); // Chaff tint
+
   // Role Identity Shortcuts
   static const Color roleDonor = primaryGreen;
   static const Color roleRecipient = wave;
@@ -35,24 +41,30 @@ class AppColors {
   static const Color blue = sky;
   static const Color purple = Color(0xFF6D7E73);
 
-  // Neutrals & Surfaces
+  // Neutrals & Surfaces (greys carry a slight green bias so they sit with
+  // the brand instead of reading as default slate)
   static const Color ink = Color(0xFF0F1F12); // High-contrast primary dark text
-  static const Color darkGray = Color(0xFF1E293B); // Dark slate neutral
-  static const Color slate = Color(0xFF5A7080); // Mid slate body text
-  static const Color mediumGray = Color(0xFF64748B); // Secondary muted text
-  static const Color lightGray = Color(0xFFD8EAF2); // Neutral border
-  static const Color border = Color(0xFFD8EAF2); // Subtle border divider
-  static const Color divider = Color(0xFFDEEADE); // Green-tinted divider
-  static const Color mist = Color(0xFFF2F7FA); // Clean cool background
-  static const Color background = Color(0xFFF8FAFC); // Main canvas background
+  static const Color darkGray = Color(0xFF1F2A24); // Dark neutral
+  static const Color slate = Color(0xFF586A60); // Mid body text
+  static const Color mediumGray = Color(0xFF6C7B73); // Secondary muted text
+  static const Color faint = Color(0xFF9AA8A0); // Placeholder / disabled text
+  static const Color lightGray = Color(0xFFDFE7E1); // Neutral border
+  static const Color border = Color(0xFFDFE7E1); // Subtle border divider
+  static const Color divider = Color(0xFFE6ECE7); // Hairline divider
+  static const Color mist = Color(0xFFEEF3EF); // Recessed fill (inputs, chips)
+  static const Color background = Color(0xFFF5F8F5); // Main canvas background
   static const Color surface = Color(0xFFFFFFFF); // Card & modal background
   static const Color white = Color(0xFFFFFFFF);
 
-  // Status & Feedback Colors
+  // Status & Feedback Colors (reserved for state — never used as decoration)
   static const Color success = Color(0xFF2F7D4D);
-  static const Color warning = Color(0xFFE67E22);
+  static const Color warning = Color(0xFFC9770B);
   static const Color error = Color(0xFFD63B2F);
   static const Color info = Color(0xFF1A6B8A);
+  static const Color successPale = Color(0xFFE6F1E8);
+  static const Color warningPale = Color(0xFFFFF3DF);
+  static const Color errorPale = Color(0xFFFDECEA);
+  static const Color infoPale = Color(0xFFE4F2F8);
 
   // ── Centralized Gradients ──────────────────────────────────────────────────
   static const LinearGradient primaryGradient = LinearGradient(
@@ -91,6 +103,12 @@ class AppColors {
     end: Alignment.bottomRight,
   );
 
+  static const LinearGradient wheatGradient = LinearGradient(
+    colors: [Color(0xFFF4CB5C), wheat],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
   static const LinearGradient cardGradient = LinearGradient(
     colors: [dew, white],
     begin: Alignment.topCenter,
@@ -100,25 +118,25 @@ class AppColors {
   // ── Centralized Shadows ────────────────────────────────────────────────────
   static List<BoxShadow> get subtleShadow => [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.04),
-          blurRadius: 8,
+          color: ink.withValues(alpha: 0.04),
+          blurRadius: 10,
           offset: const Offset(0, 2),
         ),
       ];
 
   static List<BoxShadow> get cardShadow => [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.06),
-          blurRadius: 14,
-          offset: const Offset(0, 4),
+          color: ink.withValues(alpha: 0.06),
+          blurRadius: 18,
+          offset: const Offset(0, 6),
         ),
       ];
 
   static List<BoxShadow> get floatingShadow => [
         BoxShadow(
-          color: Colors.black.withValues(alpha: 0.12),
-          blurRadius: 20,
-          offset: const Offset(0, 8),
+          color: ink.withValues(alpha: 0.14),
+          blurRadius: 28,
+          offset: const Offset(0, 12),
         ),
       ];
 
@@ -344,4 +362,120 @@ class AppDurations {
   static const Duration fast = Duration(milliseconds: 180);
   static const Duration medium = Duration(milliseconds: 300);
   static const Duration slow = Duration(milliseconds: 600);
+
+  /// Gap between consecutive items in a staggered entrance.
+  static const Duration stagger = Duration(milliseconds: 55);
+}
+
+/// Shared motion curves so every screen moves the same way.
+class AppMotion {
+  static const Curve enter = Curves.easeOutCubic;
+  static const Curve exit = Curves.easeInCubic;
+  static const Curve emphasized = Curves.easeOutQuart;
+  static const Curve spring = Curves.easeOutBack;
+}
+
+// ─── SYSTEM BAR STYLES ───────────────────────────────────────────────────────
+
+/// Status-bar / navigation-bar styling. The stock [SystemUiOverlayStyle.light]
+/// paints the Android navigation bar black, so screens use these instead.
+class AppOverlays {
+  /// Dark status icons on a light page.
+  static const SystemUiOverlayStyle onLight = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+    systemNavigationBarColor: AppColors.background,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+
+  /// Light status icons over a hero header; the page below is still light.
+  static const SystemUiOverlayStyle onHero = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: AppColors.background,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+
+  /// Full-bleed dark screen (the splash).
+  static const SystemUiOverlayStyle onDark = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: Color(0xFF16432A),
+    systemNavigationBarIconBrightness: Brightness.light,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+}
+
+// ─── ROLE PALETTES ───────────────────────────────────────────────────────────
+
+/// The colour family a screen wears for a given role. Donors are forest green,
+/// recipients (NGOs) are ocean, farmers are clay. Screens shared between roles
+/// (chat, profile, requests) read their tint from here.
+class RolePalette {
+  final Color deep; // hero background, darkest
+  final Color mid; // primary action colour
+  final Color bright; // highlights on dark
+  final Color pale; // tinted fill behind icons / chips
+  final LinearGradient hero;
+
+  const RolePalette({
+    required this.deep,
+    required this.mid,
+    required this.bright,
+    required this.pale,
+    required this.hero,
+  });
+
+  static const RolePalette donor = RolePalette(
+    deep: AppColors.forest,
+    mid: AppColors.primaryGreen,
+    bright: AppColors.sprout,
+    pale: AppColors.dew,
+    hero: LinearGradient(
+      colors: [AppColors.forest, AppColors.deepGreen],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+  );
+
+  static const RolePalette recipient = RolePalette(
+    deep: AppColors.deepOcean,
+    mid: AppColors.wave,
+    bright: Color(0xFF7CC8D8),
+    pale: AppColors.foamPale,
+    hero: LinearGradient(
+      colors: [AppColors.deepOcean, AppColors.wave],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+  );
+
+  static const RolePalette farmer = RolePalette(
+    deep: Color(0xFF4A2E1C),
+    mid: AppColors.earth,
+    bright: AppColors.clay,
+    pale: AppColors.clayPale,
+    hero: LinearGradient(
+      colors: [Color(0xFF4A2E1C), AppColors.earth],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
+  );
+
+  static RolePalette of(String? role) {
+    switch ((role ?? '').toLowerCase()) {
+      case 'recipient':
+      case 'ngo':
+        return recipient;
+      case 'farmer':
+        return farmer;
+      default:
+        return donor;
+    }
+  }
 }

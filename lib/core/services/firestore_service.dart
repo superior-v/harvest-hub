@@ -123,6 +123,13 @@ class FirestoreService {
     DateTime? pickupDeadline,
     List<String> dietaryTags = const [],
     List<String> allergenTags = const [],
+    // ── Rescue cascade & priority dispatch ─────────────────────
+    /// Timetable from RescuePlan.toFirestore(): when the food stops being
+    /// safe for people, then for animal feed, then for compost.
+    Map<String, dynamic>? rescue,
+
+    /// Queue from DispatchEngine.build(): the NGOs offered this food first.
+    Map<String, dynamic>? dispatch,
   }) async {
     try {
       debugPrint('🔵 Creating donation: $title');
@@ -152,6 +159,8 @@ class FirestoreService {
         'pickupDeadline': pickupDeadline != null ? Timestamp.fromDate(pickupDeadline) : null,
         'dietaryTags': dietaryTags,
         'allergenTags': allergenTags,
+        if (rescue != null) 'rescue': rescue,
+        if (dispatch != null) 'dispatch': dispatch,
       });
 
       // Increment donor's total donations

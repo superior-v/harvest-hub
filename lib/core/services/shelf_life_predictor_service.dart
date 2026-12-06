@@ -212,6 +212,11 @@ class ShelfLifePredictorService {
       final cap = tempC >= 32.2 ? 1.0 : 2.0;
       final maxRemaining = (cap - elapsedHours).clamp(0.0, cap);
       if (remainingHours > maxRemaining) remainingHours = maxRemaining;
+    } else if ((categoryId == 0 || categoryId == 2) && tempC >= 60.0) {
+      // Hot-held at or above 60°C is outside the danger zone. The regressor
+      // saw too few hot-holding examples and predicts under 30 minutes here;
+      // the standard hot-holding allowance is 4 hours from cooking.
+      remainingHours = (4.0 - elapsedHours).clamp(0.0, 4.0);
     }
     remainingHours = remainingHours.clamp(0.0, 720.0);
 

@@ -3,7 +3,7 @@
     "short_name": "HarvestHub",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#FAF6F0",
+    "background_color": "#16432A",
     "theme_color": "#2F7D4D",
     "description": "HarvestHub - Connecting Donors, Farmers, and Communities.",
     "orientation": "portrait-primary",

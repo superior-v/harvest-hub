@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:harvest/core/constants/app_constants.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
+import 'package:harvest/core/widgets/rescue_widgets.dart';
 import 'package:harvest/features/chat/screens/chat_list_screen.dart';
 
 class DonorDashboardScreen extends StatefulWidget {
-  const DonorDashboardScreen({Key? key}) : super(key: key);
+  const DonorDashboardScreen({super.key});
 
   @override
   State<DonorDashboardScreen> createState() => _DonorDashboardScreenState();
 }
 
-class _DonorDashboardScreenState extends State<DonorDashboardScreen> with TickerProviderStateMixin {
+class _DonorDashboardScreenState extends State<DonorDashboardScreen> {
+  static const RolePalette _palette = RolePalette.donor;
+
+  /// Space below the last section so it clears the floating nav and the FAB.
+  static const double _bottomClearance = 176;
+
   int _selectedIndex = 0;
 
   // Real-time stats
@@ -22,76 +29,21 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
   int totalRequests = 0;
   bool _isLoadingStats = true;
 
-  late AnimationController _fadeController;
-  late AnimationController _staggerController;
-  late Animation<double> _fadeAnimation;
-
-  // ─── Design Tokens ────────────────────────────────────────────────────────
-  static const Color _forest = Color(0xFF1A3A1F); // deep forest green
-  static const Color _leaf = Color(0xFF3D7A45); // mid leaf
-  static const Color _sprout = Color(0xFF6BBF6A); // fresh sprout
-  static const Color _mist = Color(0xFFF3F7F0); // pale mist bg
-  static const Color _clay = Color(0xFFD4956A); // warm clay / amber
-  static const Color _dew = Color(0xFFE8F4EA); // lightest tint
-  static const Color _ink = Color(0xFF0F1F12); // near-black
-  static const Color _slate = Color(0xFF6B7A6E); // muted text
-  static const Color _divider = Color(0xFFDEEADE); // subtle divider
-  static const Color _cardBg = Color(0xFFFFFFFF);
-  static const Color _sky = Color(0xFF4A90C4); // sky blue accent
-
-  // ─── Gradient ─────────────────────────────────────────────────────────────
-  static const LinearGradient _heroGradient = LinearGradient(
-    colors: [
-      Color(0xFF1A3A1F),
-      Color(0xFF2D5E33)
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  static const LinearGradient _sproutGradient = LinearGradient(
-    colors: [
-      Color(0xFF3D7A45),
-      Color(0xFF6BBF6A)
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-
   @override
   void initState() {
     super.initState();
-
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-    _staggerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    _fadeAnimation = CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeOut,
-    );
-
-    _fadeController.forward();
-    _staggerController.forward();
-
     _loadDonorStats();
   }
 
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    _staggerController.dispose();
-    super.dispose();
-  }
-
-  // ─── FUNCTIONS UNCHANGED ──────────────────────────────────────────────────
+  // ─── DATA (unchanged) ─────────────────────────────────────────────────────
 
   Future<void> _loadDonorStats() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      // Guest: nothing to load, so show zeros rather than a permanent dash.
+      if (mounted) setState(() => _isLoadingStats = false);
+      return;
+    }
 
     try {
       final donationsSnapshot = await FirebaseFirestore.instance.collection('donations').where('donorId', isEqualTo: user.uid).get();
@@ -134,64 +86,81 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
     final now = DateTime.now();
     final date = timestamp.toDate();
     final difference = now.difference(date);
-    if (difference.inDays > 0)
+    if (difference.inDays > 0) {
       return '${difference.inDays}d ago';
-    else if (difference.inHours > 0)
+    } else if (difference.inHours > 0) {
       return '${difference.inHours}h ago';
-    else if (difference.inMinutes > 0)
+    } else if (difference.inMinutes > 0) {
       return '${difference.inMinutes}m ago';
-    else
+    } else {
       return 'Just now';
+    }
+  }
+
+  // ─── NAVIGATION (unchanged targets) ───────────────────────────────────────
+
+  void _openPostDonation() {
+    Navigator.pushNamed(context, '/post-donation').then((_) => _loadDonorStats());
+  }
+
+  void _openTracking() => Navigator.pushNamed(context, '/donation-tracking');
+
+  void _openDonorRequests() {
+    Navigator.pushNamed(context, '/requests', arguments: {'isDonorView': true});
   }
 
   // ─── BUILD ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ));
-
     return Scaffold(
-      backgroundColor: _mist,
-      extendBodyBehindAppBar: true,
-      body: FadeTransition(
-        opacity: _fadeAnimation,
-        child: RefreshIndicator(
-          onRefresh: _loadDonorStats,
-          color: _sprout,
-          backgroundColor: _cardBg,
-          strokeWidth: 2.5,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            slivers: [
-              _buildHeroAppBar(),
-              SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    _buildStatsRow(),
-                    _buildQuickActions(),
-                    _buildActiveDonations(),
-                    _buildRecentActivity(),
-                    const SizedBox(height: 100),
-                  ],
-                ),
+      backgroundColor: AppColors.background,
+      extendBody: true,
+      body: RefreshIndicator(
+        onRefresh: _loadDonorStats,
+        color: _palette.mid,
+        backgroundColor: AppColors.surface,
+        strokeWidth: 2.5,
+        child: SingleChildScrollView(
+          // Clamping keeps the hero glued to the top edge on overscroll.
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: ClampingScrollPhysics(),
+          ),
+          padding: const EdgeInsets.only(bottom: _bottomClearance),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHero(),
+              const SizedBox(height: 24),
+              // One orchestrated entrance: hero settles, stats count up,
+              // then the sections rise in sequence (all done by ~800ms).
+              FadeSlideIn(
+                delay: const Duration(milliseconds: 200),
+                child: _buildQuickActions(),
+              ),
+              FadeSlideIn(
+                delay: const Duration(milliseconds: 270),
+                child: _buildActiveDonations(),
+              ),
+              FadeSlideIn(
+                delay: const Duration(milliseconds: 340),
+                child: _buildRecentActivity(),
               ),
             ],
           ),
         ),
       ),
-      floatingActionButton: _buildFAB(),
+      floatingActionButton: FadeSlideIn(
+        delay: const Duration(milliseconds: 380),
+        child: _buildFAB(),
+      ),
       bottomNavigationBar: _buildBottomNav(),
     );
   }
 
-  // ─── HERO APP BAR ─────────────────────────────────────────────────────────
+  // ─── HERO ─────────────────────────────────────────────────────────────────
 
-  Widget _buildHeroAppBar() {
+  Widget _buildHero() {
     final user = FirebaseAuth.instance.currentUser;
     // Prefer displayName, then email prefix, then a generic fallback
     final rawName = user?.displayName?.trim();
@@ -200,8 +169,7 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
         ? rawName.split(' ').first
         : emailPrefix.isNotEmpty
             ? emailPrefix
-            : 'there';
-    final avatarLetter = firstName[0].toUpperCase();
+            : 'Guest';
     final hour = DateTime.now().hour;
     final greeting = hour < 12
         ? 'Good morning'
@@ -209,302 +177,224 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
             ? 'Good afternoon'
             : 'Good evening';
 
-    return SliverAppBar(
-      expandedHeight: 130,
-      floating: false,
-      pinned: true,
-      elevation: 0,
-      backgroundColor: _forest,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-      flexibleSpace: FlexibleSpaceBar(
-        collapseMode: CollapseMode.pin,
-        background: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Hero gradient
-            Container(decoration: const BoxDecoration(gradient: _heroGradient)),
-
-            // Subtle blob — smaller and tucked away
-            Positioned(
-              right: -30,
-              top: -30,
-              child: _Blob(
-                size: 140,
-                color: _leaf.withOpacity(0.30),
-              ),
-            ),
-
-            // Dot grid texture
-            Positioned.fill(
-              child: CustomPaint(painter: _DotGridPainter()),
-            ),
-
-            // Content — compact single-row layout
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 16, 14),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+    return AppHeroHeader(
+      gradient: _palette.hero,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FadeSlideIn(
+            duration: const Duration(milliseconds: 360),
+            offset: const Offset(0, 10),
+            child: Row(
+              children: [
+                Tooltip(
+                  message: 'Profile',
+                  child: Pressable(
+                    onTap: () => Navigator.pushNamed(context, '/profile'),
+                    pressedScale: 0.92,
+                    child: AppAvatar(
+                      name: (rawName != null && rawName.isNotEmpty) ? rawName : firstName,
+                      imageUrl: user?.photoURL,
+                      size: 44,
+                      color: _palette.mid,
+                      ring: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Greeting line
-                            Text(
-                              greeting,
-                              style: const TextStyle(
-                                color: Color(0xFF9DC99A),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            // User name — large and prominent
-                            Text(
-                              firstName,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.6,
-                                height: 1.1,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: _sprout,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                const Text(
-                                  'Verified Donor',
-                                  style: TextStyle(
-                                    color: Color(0xFF9DC99A),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                      Text(
+                        greeting,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white.withValues(alpha: 0.72),
                         ),
                       ),
-                      // Avatar + bell in a tighter row
-                      Row(
-                        children: [
-                          // Notification bell
-                          GestureDetector(
-                            onTap: () => Navigator.pushNamed(context, '/requests'),
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.1),
-                                    borderRadius: BorderRadius.circular(11),
-                                    border: Border.all(
-                                      color: Colors.white.withOpacity(0.15),
-                                      width: 0.5,
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Icons.notifications_outlined,
-                                    color: Colors.white,
-                                    size: 19,
-                                  ),
-                                ),
-                                if (totalRequests > 0)
-                                  Positioned(
-                                    right: -3,
-                                    top: -3,
-                                    child: Container(
-                                      width: 15,
-                                      height: 15,
-                                      decoration: const BoxDecoration(
-                                        color: _clay,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          totalRequests > 9 ? '9+' : '$totalRequests',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 7,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Messages button
-                          GestureDetector(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => const ChatListScreen()),
-                            ),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(11),
-                                border: Border.all(
-                                  color: Colors.white.withOpacity(0.15),
-                                  width: 0.5,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Avatar
-                          GestureDetector(
-                            onTap: () => Navigator.pushNamed(context, '/profile'),
-                            child: Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    Color(0xFF5BA05E),
-                                    Color(0xFF3D7A45)
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                border: Border.all(color: Colors.white.withOpacity(0.35), width: 2),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  avatarLetter,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 1),
+                      Text(
+                        firstName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          height: 1.2,
+                          color: Colors.white,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                HeaderIconButton(
+                  icon: Icons.notifications_none_rounded,
+                  tooltip: 'Requests',
+                  badgeCount: totalRequests,
+                  onTap: () => Navigator.pushNamed(context, '/requests'),
+                ),
+                const SizedBox(width: 8),
+                HeaderIconButton(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  tooltip: 'Messages',
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ChatListScreen()),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 90),
+            duration: const Duration(milliseconds: 360),
+            offset: const Offset(0, 10),
+            child: _buildHeroStats(),
+          ),
+        ],
       ),
     );
   }
 
-  // ─── STATS ROW ────────────────────────────────────────────────────────────
+  Widget _buildHeroStats() {
+    final divider = Container(
+      width: 1,
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      color: Colors.white.withValues(alpha: 0.14),
+    );
 
-  Widget _buildStatsRow() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      child: _isLoadingStats
-          ? _buildStatsShimmer()
-          : Column(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'TOTAL DONATIONS',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: Colors.white.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      _HeroNumber(
+                        loading: _isLoadingStats,
+                        value: totalDonations,
+                        style: GoogleFonts.outfit(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.2,
+                          height: 1.0,
+                          color: Colors.white,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'all time',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white.withValues(alpha: 0.72),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppDimensions.radiusRound),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.verified_rounded, size: 14, color: AppColors.wheat),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Verified donor',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(AppDimensions.radiusL),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Primary wide stat card
-                _StatHeroCard(
-                  value: totalDonations,
-                  label: 'Total donations',
-                  sublabel: 'All time',
-                  gradient: _sproutGradient,
-                  icon: Icons.volunteer_activism_rounded,
-                  accentColor: const Color(0xFFB8E8B5),
-                  onTap: null,
-                  stagger: 0,
-                  controller: _staggerController,
+                Expanded(
+                  child: _HeroStat(
+                    label: 'Active',
+                    value: activeListings,
+                    loading: _isLoadingStats,
+                    onTap: _openTracking,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                // 3-column row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StatMiniCard(
-                        value: activeListings,
-                        label: 'Active',
-                        icon: Icons.pending_actions_rounded,
-                        color: _leaf,
-                        bgColor: _dew,
-                        onTap: () => Navigator.pushNamed(context, '/donation-tracking'),
-                        stagger: 1,
-                        controller: _staggerController,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _StatMiniCard(
-                        value: completedDonations,
-                        label: 'Done',
-                        icon: Icons.task_alt_rounded,
-                        color: _sky,
-                        bgColor: const Color(0xFFE7F3FB),
-                        onTap: null,
-                        stagger: 2,
-                        controller: _staggerController,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _StatMiniCard(
-                        value: totalRequests,
-                        label: 'Requests',
-                        icon: Icons.inbox_rounded,
-                        color: _clay,
-                        bgColor: const Color(0xFFFAEEE5),
-                        onTap: () => Navigator.pushNamed(context, '/requests', arguments: {'isDonorView': true}),
-                        stagger: 3,
-                        controller: _staggerController,
-                      ),
-                    ),
-                  ],
+                divider,
+                Expanded(
+                  child: _HeroStat(
+                    label: 'Completed',
+                    value: completedDonations,
+                    loading: _isLoadingStats,
+                  ),
+                ),
+                divider,
+                Expanded(
+                  child: _HeroStat(
+                    label: 'Requests',
+                    value: totalRequests,
+                    loading: _isLoadingStats,
+                    onTap: _openDonorRequests,
+                  ),
                 ),
               ],
             ),
-    );
-  }
-
-  Widget _buildStatsShimmer() {
-    return Column(
-      children: [
-        _ShimmerBox(height: 90, radius: 20),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: _ShimmerBox(height: 80, radius: 16)),
-          const SizedBox(width: 10),
-          Expanded(child: _ShimmerBox(height: 80, radius: 16)),
-          const SizedBox(width: 10),
-          Expanded(child: _ShimmerBox(height: 80, radius: 16)),
-        ]),
+          ),
+        ),
       ],
     );
   }
@@ -512,150 +402,80 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
   // ─── QUICK ACTIONS ────────────────────────────────────────────────────────
 
   Widget _buildQuickActions() {
-    final actions = [
-      _ActionItem(icon: Icons.add_circle_rounded, label: 'Post', color: _leaf, route: '/post-donation'),
-      _ActionItem(icon: Icons.map_rounded, label: 'Map', color: _sky, route: '/map-view'),
-      _ActionItem(icon: Icons.inbox_rounded, label: 'Requests', color: _clay, route: '/requests'),
-      _ActionItem(icon: Icons.track_changes_rounded, label: 'Track', color: _forest, route: '/donation-tracking'),
+    const actions = [
+      _ActionItem(icon: Icons.add_rounded, label: 'Post', route: '/post-donation'),
+      _ActionItem(icon: Icons.map_rounded, label: 'Map', route: '/map-view'),
+      _ActionItem(icon: Icons.inbox_rounded, label: 'Requests', route: '/requests'),
+      _ActionItem(icon: Icons.track_changes_rounded, label: 'Track', route: '/donation-tracking'),
     ];
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionHeader('Quick Actions'),
+          const SectionHeader(title: 'Quick actions'),
           const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-            decoration: BoxDecoration(
-              color: _cardBg,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: _forest.withOpacity(0.06),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
+          Row(
+            children: [
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: _buildActionTile(
+                    actions[i],
+                    primary: actions[i].route == '/post-donation',
+                  ),
                 ),
               ],
-            ),
-            child: Row(
-              children: actions.map((a) {
-                return Expanded(
-                  child: _buildActionButton(
-                    icon: a.icon,
-                    label: a.label,
-                    color: a.color,
-                    onTap: () {
-                      if (a.route == '/post-donation') {
-                        Navigator.pushNamed(context, a.route).then((_) => _loadDonorStats());
-                      } else if (a.route == '/requests') {
-                        Navigator.pushNamed(context, a.route, arguments: {'isDonorView': true});
-                      } else {
-                        Navigator.pushNamed(context, a.route);
-                      }
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
+            ],
           ),
-          const SizedBox(height: 28),
         ],
       ),
     );
   }
 
-  Widget _buildActionButton({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: color, size: 22),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: _slate,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ],
-          ),
+  Widget _buildActionTile(_ActionItem a, {required bool primary}) {
+    return Pressable(
+      pressedScale: 0.95,
+      onTap: () {
+        if (a.route == '/post-donation') {
+          _openPostDonation();
+        } else if (a.route == '/requests') {
+          _openDonorRequests();
+        } else {
+          Navigator.pushNamed(context, a.route);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppDimensions.radiusL),
+          border: Border.all(color: AppColors.border),
         ),
-      ),
-    );
-  }
-
-  // ─── SECTION HEADER ───────────────────────────────────────────────────────
-
-  Widget _buildSectionHeader(String title, {String? actionText, VoidCallback? onAction}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 3,
-              height: 18,
-              decoration: BoxDecoration(
-                color: _sprout,
-                borderRadius: BorderRadius.circular(2),
-              ),
+            IconBadge(
+              icon: a.icon,
+              size: 44,
+              color: primary ? Colors.white : _palette.mid,
+              background: primary ? _palette.mid : _palette.pale,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(height: 9),
             Text(
-              title,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: _ink,
-                letterSpacing: -0.4,
+              a.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
               ),
             ),
           ],
         ),
-        if (actionText != null && onAction != null)
-          GestureDetector(
-            onTap: onAction,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: _dew,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                actionText,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: _leaf,
-                ),
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 
@@ -663,35 +483,50 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
 
   Widget _buildActiveDonations() {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return const SizedBox.shrink();
+    if (user == null) {
+      // Guest: explain why the lists are empty and offer the way in.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+        child: AppCard(
+          padding: EdgeInsets.zero,
+          child: AppEmptyState(
+            compact: true,
+            icon: Icons.volunteer_activism_rounded,
+            title: 'Sign in to start donating',
+            message:
+                'Your donations, requests and activity appear here once you are logged in.',
+            actionLabel: 'Login',
+            actionIcon: Icons.login_rounded,
+            onAction: () => Navigator.pushNamed(context, '/login'),
+          ),
+        ),
+      );
+    }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 0, 28),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: _buildSectionHeader(
-              'Active Donations',
-              actionText: 'See all',
-              onAction: () => Navigator.pushNamed(context, '/donation-tracking'),
-            ),
+          SectionHeader(
+            title: 'Active donations',
+            actionLabel: 'See all',
+            actionColor: _palette.mid,
+            onAction: _openTracking,
           ),
           const SizedBox(height: 14),
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance.collection('donations').where('donorId', isEqualTo: user.uid).snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return SizedBox(
-                  height: 200,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: 3,
-                    itemBuilder: (_, __) => Padding(
-                      padding: const EdgeInsets.only(right: 14),
-                      child: _ShimmerBox(height: 200, width: 160, radius: 20),
-                    ),
+                return _switchState(
+                  Column(
+                    key: const ValueKey('loading'),
+                    children: const [
+                      SkeletonCard(),
+                      SizedBox(height: 12),
+                      SkeletonCard(),
+                    ],
                   ),
                 );
               }
@@ -720,43 +555,35 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
               final limitedDocs = activeDocs.take(5).toList();
 
               if (limitedDocs.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 20),
-                  child: _buildEmptyState(
-                    icon: '🌱',
+                return _switchState(
+                  AppEmptyState(
+                    key: const ValueKey('empty'),
+                    compact: true,
+                    icon: Icons.spa_rounded,
+                    color: _palette.mid,
                     title: 'No active listings',
-                    subtitle: 'Post your first donation and start making impact.',
-                    ctaLabel: 'Post now',
-                    onCta: () => Navigator.pushNamed(context, '/post-donation').then((_) => _loadDonorStats()),
+                    message: 'Post your first donation and start making impact.',
+                    actionLabel: 'Post a donation',
+                    actionIcon: Icons.add_rounded,
+                    onAction: _openPostDonation,
                   ),
                 );
               }
 
-              return SizedBox(
-                height: 210,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  physics: const BouncingScrollPhysics(),
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.only(right: 20),
-                  itemCount: limitedDocs.length,
-                  itemBuilder: (context, index) {
-                    final doc = limitedDocs[index];
-                    final data = doc.data() as Map<String, dynamic>;
-
-                    return FutureBuilder<QuerySnapshot>(
-                      future: FirebaseFirestore.instance.collection('requests').where('donationId', isEqualTo: doc.id).get(),
-                      builder: (context, requestSnapshot) {
-                        final requestCount = requestSnapshot.hasData ? requestSnapshot.data!.docs.length : 0;
-                        return _buildDonationCard(
-                          title: data['title'] ?? 'Untitled',
-                          category: data['category'] ?? 'Other',
-                          requests: requestCount,
-                          imageUrl: (data['imageUrls'] as List?)?.isNotEmpty == true ? data['imageUrls'][0] : null,
-                        );
-                      },
-                    );
-                  },
+              return _switchState(
+                Column(
+                  key: const ValueKey('content'),
+                  children: [
+                    for (var index = 0; index < limitedDocs.length; index++)
+                      Padding(
+                        key: ValueKey(limitedDocs[index].id),
+                        padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
+                        child: FadeSlideIn(
+                          index: index,
+                          child: _buildDonationItem(limitedDocs[index]),
+                        ),
+                      ),
+                  ],
                 ),
               );
             },
@@ -766,127 +593,119 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
     );
   }
 
-  Widget _buildDonationCard({
-    required String title,
-    required String category,
-    required int requests,
-    String? imageUrl,
-  }) {
-    final hasRequests = requests > 0;
-    return Container(
-      width: 160,
-      margin: const EdgeInsets.only(right: 14),
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: _forest.withOpacity(0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Image area
-          ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: Stack(
-              children: [
-                SizedBox(
-                  height: 108,
-                  width: double.infinity,
-                  child: imageUrl != null
-                      ? Image.network(
-                          imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildImagePlaceholder(),
-                        )
-                      : _buildImagePlaceholder(),
-                ),
-                // Category pill overlay
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _forest.withOpacity(0.7),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      category,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
-                    letterSpacing: -0.2,
-                    height: 1.25,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: hasRequests ? const Color(0xFFFAEEE5) : _dew,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        hasRequests ? Icons.local_fire_department_rounded : Icons.hourglass_empty_rounded,
-                        size: 11,
-                        color: hasRequests ? _clay : _slate,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        hasRequests ? '$requests req.' : 'Waiting',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: hasRequests ? _clay : _slate,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Widget _buildDonationItem(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final images = data['imageUrls'] as List?;
+    final firstImage = (images != null && images.isNotEmpty) ? images[0] : null;
+
+    return FutureBuilder<QuerySnapshot>(
+      future: FirebaseFirestore.instance.collection('requests').where('donationId', isEqualTo: doc.id).get(),
+      builder: (context, requestSnapshot) {
+        final requestCount = requestSnapshot.hasData ? requestSnapshot.data!.docs.length : 0;
+        return _buildDonationCard(
+          title: (data['title'] ?? 'Untitled').toString(),
+          category: (data['category'] ?? 'Other').toString(),
+          status: (data['status'] ?? 'available').toString(),
+          requests: requestCount,
+          imageUrl: firstImage is String ? firstImage : null,
+          data: data,
+        );
+      },
     );
   }
 
-  Widget _buildImagePlaceholder() {
-    return Container(
-      color: _dew,
-      child: Center(
-        child: Icon(Icons.eco_rounded, size: 36, color: _leaf.withOpacity(0.4)),
+  Widget _buildDonationCard({
+    required String title,
+    required String category,
+    required String status,
+    required int requests,
+    String? imageUrl,
+    Map<String, dynamic>? data,
+  }) {
+    final hasRequests = requests > 0;
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          AppNetworkImage(
+            url: imageUrl,
+            width: 68,
+            height: 68,
+            borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+            placeholderColor: _palette.mid,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.outfit(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
+                    height: 1.2,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(Icons.category_rounded, size: 13, color: AppColors.mediumGray),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.slate,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    StatusPill.forStatus(status, dense: true),
+                    const SizedBox(width: 10),
+                    Icon(
+                      hasRequests ? Icons.inbox_rounded : Icons.hourglass_empty_rounded,
+                      size: 13,
+                      color: hasRequests ? AppColors.ink : AppColors.mediumGray,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        hasRequests ? '$requests ${requests == 1 ? 'request' : 'requests'}' : 'Waiting for requests',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: hasRequests ? FontWeight.w700 : FontWeight.w500,
+                          color: hasRequests ? AppColors.ink : AppColors.mediumGray,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // Live dispatch / rescue-tier status
+                if (data != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: DispatchStatusLine(donation: data),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -898,23 +717,25 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
     if (user == null) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildSectionHeader('Recent Activity'),
+          const SectionHeader(title: 'Recent activity'),
           const SizedBox(height: 14),
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance.collection('donations').where('donorId', isEqualTo: user.uid).snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return Column(
-                  children: List.generate(
-                      3,
-                      (_) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _ShimmerBox(height: 64, radius: 16),
-                          )),
+                return _switchState(
+                  Column(
+                    key: const ValueKey('loading'),
+                    children: const [
+                      SkeletonCard(showThumbnail: false),
+                      SizedBox(height: 12),
+                      SkeletonCard(showThumbnail: false),
+                    ],
+                  ),
                 );
               }
 
@@ -932,74 +753,75 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
               final limitedDocs = sortedDocs.take(5).toList();
 
               if (limitedDocs.isEmpty) {
-                return _buildEmptyState(
-                  icon: '📭',
-                  title: 'No activity yet',
-                  subtitle: 'Your donation history will appear here.',
+                // Deliberately quiet: the section above already carries the
+                // full empty state and its call to action.
+                return _switchState(
+                  Container(
+                    key: const ValueKey('empty'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.mist,
+                      borderRadius: BorderRadius.circular(AppDimensions.radiusL),
+                    ),
+                    child: Row(
+                      children: [
+                        const IconBadge(
+                          icon: Icons.history_rounded,
+                          size: 40,
+                          color: AppColors.mediumGray,
+                          background: AppColors.surface,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'No activity yet',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Your donation history will appear here.',
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: AppColors.slate,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               }
 
-              return Container(
-                decoration: BoxDecoration(
-                  color: _cardBg,
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _forest.withOpacity(0.05),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
+              return _switchState(
+                AppCard(
+                  key: const ValueKey('content'),
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  itemCount: limitedDocs.length,
-                  separatorBuilder: (_, __) => Padding(
-                    padding: const EdgeInsets.only(left: 68),
-                    child: Divider(height: 1, thickness: 0.5, color: _divider),
+                  child: Column(
+                    children: [
+                      for (var index = 0; index < limitedDocs.length; index++) ...[
+                        if (index > 0)
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            indent: 68,
+                            color: AppColors.divider,
+                          ),
+                        _buildActivityRow(limitedDocs[index]),
+                      ],
+                    ],
                   ),
-                  itemBuilder: (context, index) {
-                    final doc = limitedDocs[index];
-                    final data = doc.data() as Map<String, dynamic>;
-                    final status = data['status'] ?? 'available';
-                    final timestamp = data['createdAt'] as Timestamp?;
-
-                    IconData icon;
-                    Color color;
-                    Color bgColor;
-                    String title;
-
-                    switch (status) {
-                      case 'completed':
-                        icon = Icons.check_circle_rounded;
-                        color = _sprout;
-                        bgColor = _dew;
-                        title = 'Donation completed';
-                        break;
-                      case 'claimed':
-                        icon = Icons.handshake_rounded;
-                        color = _sky;
-                        bgColor = const Color(0xFFE7F3FB);
-                        title = 'Donation claimed';
-                        break;
-                      default:
-                        icon = Icons.add_circle_rounded;
-                        color = _leaf;
-                        bgColor = _dew;
-                        title = 'New donation posted';
-                    }
-
-                    return _buildActivityItem(
-                      icon: icon,
-                      title: title,
-                      subtitle: data['title'] ?? 'Untitled donation',
-                      time: _formatTime(timestamp),
-                      color: color,
-                      bgColor: bgColor,
-                    );
-                  },
                 ),
               );
             },
@@ -1009,62 +831,69 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
     );
   }
 
-  Widget _buildActivityItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String time,
-    required Color color,
-    required Color bgColor,
-  }) {
+  Widget _buildActivityRow(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final status = data['status'] ?? 'available';
+    final timestamp = data['createdAt'] as Timestamp?;
+
+    IconData icon;
+    String title;
+
+    switch (status) {
+      case 'completed':
+        icon = Icons.check_circle_rounded;
+        title = 'Donation completed';
+        break;
+      case 'claimed':
+        icon = Icons.handshake_rounded;
+        title = 'Donation claimed';
+        break;
+      default:
+        icon = Icons.add_circle_rounded;
+        title = 'New donation posted';
+    }
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 19),
-          ),
+          IconBadge(icon: icon, size: 40, color: _palette.mid, background: _palette.pale),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
-                    letterSpacing: -0.1,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: _slate,
-                  ),
+                  (data['title'] ?? 'Untitled donation').toString(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    color: AppColors.slate,
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Text(
-            time,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: _slate.withOpacity(0.7),
+            _formatTime(timestamp),
+            style: GoogleFonts.inter(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.mediumGray,
             ),
           ),
         ],
@@ -1072,67 +901,25 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
     );
   }
 
-  // ─── EMPTY STATE ──────────────────────────────────────────────────────────
-
-  Widget _buildEmptyState({
-    required String icon,
-    required String title,
-    required String subtitle,
-    String? ctaLabel,
-    VoidCallback? onCta,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _divider, width: 1),
-      ),
-      child: Column(
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 36)),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              color: _slate,
-              height: 1.5,
-            ),
-          ),
-          if (ctaLabel != null && onCta != null) ...[
-            const SizedBox(height: 18),
-            GestureDetector(
-              onTap: onCta,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
-                decoration: BoxDecoration(
-                  gradient: _sproutGradient,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  ctaLabel,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
+  /// Cross-fades between loading / empty / content and eases the height
+  /// change so the sections below don't jump.
+  Widget _switchState(Widget child) {
+    return AnimatedSize(
+      duration: AppDurations.medium,
+      curve: AppMotion.enter,
+      alignment: Alignment.topCenter,
+      child: AnimatedSwitcher(
+        duration: AppDurations.medium,
+        switchInCurve: AppMotion.enter,
+        switchOutCurve: AppMotion.exit,
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
           ],
-        ],
+        ),
+        child: child,
       ),
     );
   }
@@ -1140,34 +927,30 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
   // ─── FAB ──────────────────────────────────────────────────────────────────
 
   Widget _buildFAB() {
-    return GestureDetector(
-      onTap: () => Navigator.pushNamed(context, '/post-donation').then((_) => _loadDonorStats()),
+    return Pressable(
+      onTap: _openPostDonation,
+      haptic: true,
+      pressedScale: 0.95,
       child: Container(
         height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 22),
+        padding: const EdgeInsets.only(left: 16, right: 20),
         decoration: BoxDecoration(
-          gradient: _sproutGradient,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: _leaf.withOpacity(0.40),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-            ),
-          ],
+          gradient: AppColors.primaryGradient,
+          borderRadius: BorderRadius.circular(AppDimensions.radiusM + 2),
+          boxShadow: AppColors.glow(_palette.mid, alpha: 0.32),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.add_rounded, color: Colors.white, size: 22),
-            SizedBox(width: 8),
+          children: [
+            const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+            const SizedBox(width: 8),
             Text(
               'Post donation',
-              style: TextStyle(
-                color: Colors.white,
+              style: GoogleFonts.inter(
+                fontSize: 15,
                 fontWeight: FontWeight.w700,
-                fontSize: 14,
-                letterSpacing: 0.2,
+                letterSpacing: 0.1,
+                color: Colors.white,
               ),
             ),
           ],
@@ -1180,393 +963,139 @@ class _DonorDashboardScreenState extends State<DonorDashboardScreen> with Ticker
 
   Widget _buildBottomNav() {
     const items = [
-      _NavItem(icon: Icons.home_rounded, label: 'Home'),
-      _NavItem(icon: Icons.format_list_bulleted_rounded, label: 'Donations'),
-      _NavItem(icon: Icons.map_rounded, label: 'Map'),
-      _NavItem(icon: Icons.person_rounded, label: 'Profile'),
+      AppNavItem(icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
+      AppNavItem(icon: Icons.format_list_bulleted_rounded, label: 'Donations'),
+      AppNavItem(icon: Icons.map_outlined, activeIcon: Icons.map_rounded, label: 'Map'),
+      AppNavItem(icon: Icons.person_outline_rounded, activeIcon: Icons.person_rounded, label: 'Profile'),
     ];
-    final routes = [
-      '',
-      '/donation-tracking',
-      '/map-view',
-      '/profile'
-    ];
+    const routes = ['', '/donation-tracking', '/map-view', '/profile'];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-            color: _forest.withOpacity(0.08),
-            blurRadius: 24,
-            offset: const Offset(0, -6),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: List.generate(items.length, (i) {
-              final selected = _selectedIndex == i;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    if (_selectedIndex == i) return;
-                    setState(() => _selectedIndex = i);
-                    if (routes[i].isNotEmpty) {
-                      Navigator.pushNamed(context, routes[i]);
-                    }
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected ? _dew : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          items[i].icon,
-                          size: 22,
-                          color: selected ? _leaf : _slate,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          items[i].label,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                            color: selected ? _leaf : _slate,
-                            letterSpacing: 0.1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
-      ),
+    return AppBottomNav(
+      items: items,
+      currentIndex: _selectedIndex,
+      color: _palette.mid,
+      onTap: (i) {
+        if (_selectedIndex == i) return;
+        setState(() => _selectedIndex = i);
+        if (routes[i].isNotEmpty) {
+          Navigator.pushNamed(context, routes[i]);
+        }
+      },
     );
   }
 }
 
-// ─── SUPPORTING DATA CLASSES ────────────────────────────────────────────────
+// ─── SUPPORTING PIECES ──────────────────────────────────────────────────────
 
 class _ActionItem {
   final IconData icon;
   final String label;
-  final Color color;
   final String route;
-  const _ActionItem({required this.icon, required this.label, required this.color, required this.route});
+  const _ActionItem({required this.icon, required this.label, required this.route});
 }
 
-class _NavItem {
-  final IconData icon;
-  final String label;
-  const _NavItem({required this.icon, required this.label});
-}
-
-// ─── STAT HERO CARD ─────────────────────────────────────────────────────────
-
-class _StatHeroCard extends StatelessWidget {
+/// A hero figure: a dash while stats load, then the number counting up.
+class _HeroNumber extends StatelessWidget {
+  final bool loading;
   final int value;
-  final String label;
-  final String sublabel;
-  final LinearGradient gradient;
-  final IconData icon;
-  final Color accentColor;
-  final VoidCallback? onTap;
-  final int stagger;
-  final AnimationController controller;
+  final TextStyle style;
 
-  const _StatHeroCard({
+  const _HeroNumber({
+    required this.loading,
     required this.value,
-    required this.label,
-    required this.sublabel,
-    required this.gradient,
-    required this.icon,
-    required this.accentColor,
-    required this.onTap,
-    required this.stagger,
-    required this.controller,
+    required this.style,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (_, child) {
-        final begin = stagger * 0.15;
-        final end = begin + 0.6;
-        final t = Curves.easeOutCubic.transform(
-          ((controller.value - begin) / (end - begin)).clamp(0.0, 1.0),
-        );
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(offset: Offset(0, 16 * (1 - t)), child: child),
-        );
-      },
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          decoration: BoxDecoration(
-            gradient: gradient,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF3D7A45).withOpacity(0.35),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      sublabel.toUpperCase(),
-                      style: TextStyle(
-                        color: accentColor.withOpacity(0.8),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '$value',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 40,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -2,
-                        height: 1.0,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: accentColor,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Icon(icon, color: Colors.white.withOpacity(0.9), size: 26),
-              ),
-            ],
-          ),
-        ),
+    return AnimatedSwitcher(
+      duration: AppDurations.fast,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          ...previousChildren,
+          if (currentChild != null) currentChild,
+        ],
       ),
+      child: loading
+          ? Text(
+              '–',
+              key: const ValueKey('loading'),
+              style: style.copyWith(color: Colors.white.withValues(alpha: 0.45)),
+            )
+          : AnimatedCount(
+              key: const ValueKey('value'),
+              value: value,
+              style: style,
+              duration: const Duration(milliseconds: 650),
+            ),
     );
   }
 }
 
-// ─── STAT MINI CARD ─────────────────────────────────────────────────────────
-
-class _StatMiniCard extends StatelessWidget {
-  final int value;
+/// One cell of the secondary stat strip inside the hero.
+class _HeroStat extends StatelessWidget {
   final String label;
-  final IconData icon;
-  final Color color;
-  final Color bgColor;
+  final int value;
+  final bool loading;
   final VoidCallback? onTap;
-  final int stagger;
-  final AnimationController controller;
 
-  const _StatMiniCard({
-    required this.value,
+  const _HeroStat({
     required this.label,
-    required this.icon,
-    required this.color,
-    required this.bgColor,
-    required this.onTap,
-    required this.stagger,
-    required this.controller,
+    required this.value,
+    required this.loading,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (_, child) {
-        final begin = stagger * 0.12;
-        final end = begin + 0.6;
-        final t = Curves.easeOutCubic.transform(
-          ((controller.value - begin) / (end - begin)).clamp(0.0, 1.0),
-        );
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(offset: Offset(0, 14 * (1 - t)), child: child),
-        );
-      },
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: color.withOpacity(0.10),
-                blurRadius: 14,
-                offset: const Offset(0, 5),
+    final labelColor = Colors.white.withValues(alpha: 0.75);
+    return Pressable(
+      onTap: onTap,
+      pressedScale: 0.95,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _HeroNumber(
+              loading: loading,
+              value: value,
+              style: GoogleFonts.outfit(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.1,
+                color: Colors.white,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(10),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: labelColor,
+                    ),
+                  ),
                 ),
-                child: Icon(icon, color: color, size: 17),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '$value',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: color,
-                  letterSpacing: -1,
-                ),
-              ),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF6B7A6E),
-                  letterSpacing: 0.1,
-                ),
-              ),
-            ],
-          ),
+                if (onTap != null) ...[
+                  const SizedBox(width: 2),
+                  Icon(Icons.chevron_right_rounded, size: 15, color: labelColor),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
-}
-
-// ─── SHIMMER BOX ────────────────────────────────────────────────────────────
-
-class _ShimmerBox extends StatefulWidget {
-  final double height;
-  final double? width;
-  final double radius;
-  const _ShimmerBox({required this.height, required this.radius, this.width});
-
-  @override
-  State<_ShimmerBox> createState() => _ShimmerBoxState();
-}
-
-class _ShimmerBoxState extends State<_ShimmerBox> with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
-    _anim = Tween<double>(begin: 0.4, end: 0.9).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _anim,
-      builder: (_, __) => Container(
-        height: widget.height,
-        width: widget.width,
-        decoration: BoxDecoration(
-          color: const Color(0xFFE8EDEA).withOpacity(_anim.value),
-          borderRadius: BorderRadius.circular(widget.radius),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── BLOB SHAPE ─────────────────────────────────────────────────────────────
-
-class _Blob extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _Blob({required this.size, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(size * 0.6),
-          topRight: Radius.circular(size * 0.3),
-          bottomLeft: Radius.circular(size * 0.4),
-          bottomRight: Radius.circular(size * 0.7),
-        ),
-      ),
-    );
-  }
-}
-
-// ─── DOT GRID PAINTER ───────────────────────────────────────────────────────
-
-class _DotGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withOpacity(0.06)
-      ..style = PaintingStyle.fill;
-
-    const spacing = 22.0;
-    const radius = 1.2;
-
-    for (double x = 0; x < size.width; x += spacing) {
-      for (double y = 0; y < size.height; y += spacing) {
-        canvas.drawCircle(Offset(x, y), radius, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DotGridPainter old) => false;
 }

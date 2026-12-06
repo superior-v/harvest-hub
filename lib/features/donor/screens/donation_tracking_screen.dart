@@ -2,18 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:harvest/core/constants/app_constants.dart';
-import 'package:harvest/core/widgets/custom_widgets.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
 import 'package:harvest/models/donation_model.dart';
 
 class DonationTrackingScreen extends StatefulWidget {
-  const DonationTrackingScreen({Key? key}) : super(key: key);
+  const DonationTrackingScreen({super.key});
 
   @override
   State<DonationTrackingScreen> createState() => _DonationTrackingScreenState();
 }
 
-class _DonationTrackingScreenState extends State<DonationTrackingScreen> with SingleTickerProviderStateMixin {
+class _DonationTrackingScreenState extends State<DonationTrackingScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
   String _selectedFilter = 'All';
 
@@ -25,35 +27,16 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     'Cancelled'
   ];
 
-  // ─── Design Tokens (matches donor dashboard) ──────────────────────────────
-  static const Color _forest = Color(0xFF1A3A1F);
-  static const Color _leaf = Color(0xFF3D7A45);
-  static const Color _sprout = Color(0xFF6BBF6A);
-  static const Color _mist = Color(0xFFF3F7F0);
-  static const Color _clay = Color(0xFFD4956A);
-  static const Color _dew = Color(0xFFE8F4EA);
-  static const Color _ink = Color(0xFF0F1F12);
-  static const Color _slate = Color(0xFF6B7A6E);
-  static const Color _divider = Color(0xFFDEEADE);
-  static const Color _sky = Color(0xFF4A90C4);
-  static const Color _cardBg = Color(0xFFFFFFFF);
+  static const RolePalette _role = RolePalette.donor;
+  static const double _tabBarHeight = 58;
 
-  static const LinearGradient _heroGradient = LinearGradient(
-    colors: [
-      Color(0xFF1A3A1F),
-      Color(0xFF2D5E33)
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
-  static const LinearGradient _sproutGradient = LinearGradient(
-    colors: [
-      Color(0xFF3D7A45),
-      Color(0xFF6BBF6A)
-    ],
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-  );
+  // One subscription per tab for the life of the screen, so changing a filter
+  // re-renders the list without dropping back to the loading state.
+  Stream<QuerySnapshot>? _donationsStream;
+  Stream<QuerySnapshot>? _analyticsStream;
+
+  // When the current list first appeared; items only stagger in around then.
+  DateTime? _listEntranceAt;
 
   @override
   void initState() {
@@ -67,37 +50,15 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     super.dispose();
   }
 
+  void _selectFilter(String filter) {
+    if (filter == _selectedFilter) return;
+    setState(() {
+      _selectedFilter = filter;
+      _listEntranceAt = null;
+    });
+  }
+
   // ─── STATUS HELPERS ───────────────────────────────────────────────────────
-
-  Color _statusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'active':
-        return _leaf;
-      case 'matched':
-        return _sky;
-      case 'completed':
-        return _sprout;
-      case 'cancelled':
-        return const Color(0xFFD63B2F);
-      default:
-        return _slate;
-    }
-  }
-
-  Color _statusBg(String status) {
-    switch (status.toLowerCase()) {
-      case 'active':
-        return _dew;
-      case 'matched':
-        return const Color(0xFFE7F3FB);
-      case 'completed':
-        return const Color(0xFFEAF7EA);
-      case 'cancelled':
-        return const Color(0xFFFEF0EF);
-      default:
-        return const Color(0xFFF0F0EF);
-    }
-  }
 
   IconData _statusIcon(String status) {
     switch (status.toLowerCase()) {
@@ -114,13 +75,76 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     }
   }
 
+  String _statusLabel(String status) {
+    final s = status.trim();
+    if (s.isEmpty) return 'Unknown';
+    return '${s[0].toUpperCase()}${s.substring(1).toLowerCase()}';
+  }
+
+  /// The shared pill, plus this screen's own "matched" state.
+  Widget _statusPill(String status, {bool dense = false}) {
+    if (status.toLowerCase().trim() == 'matched') {
+      return StatusPill(
+        label: 'Matched',
+        color: AppColors.info,
+        icon: Icons.handshake_rounded,
+        dense: dense,
+      );
+    }
+    return StatusPill.forStatus(status, dense: dense);
+  }
+
+  String _relativeTime(DateTime date) {
+    final days = DateTime.now().difference(date).inDays;
+    return days <= 0 ? 'Today' : '${days}d ago';
+  }
+
+  DateTime? _docDate(Map<String, dynamic> data) {
+    final value = data['postedDate'] ?? data['createdAt'];
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
+  // ─── TEXT STYLES ──────────────────────────────────────────────────────────
+
+  TextStyle get _cardTitle => GoogleFonts.outfit(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+        height: 1.2,
+        color: AppColors.ink,
+      );
+
+  TextStyle get _meta => GoogleFonts.inter(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.slate,
+        height: 1.3,
+      );
+
+  TextStyle get _figure => GoogleFonts.outfit(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: AppColors.ink,
+        height: 1.15,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  TextStyle get _caption => GoogleFonts.inter(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: AppColors.slate,
+        height: 1.3,
+      );
+
   // ─── BUILD ────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
+    SystemChrome.setSystemUIOverlayStyle(AppOverlays.onHero);
     return Scaffold(
-      backgroundColor: _mist,
+      backgroundColor: AppColors.background,
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           _buildAppBar(innerBoxIsScrolled),
@@ -128,8 +152,8 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
         body: TabBarView(
           controller: _tabController,
           children: [
-            _buildDonationsTab(),
-            _buildAnalyticsTab(),
+            _KeepAlive(child: _buildDonationsTab()),
+            _KeepAlive(child: _buildAnalyticsTab()),
           ],
         ),
       ),
@@ -140,130 +164,133 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
 
   Widget _buildAppBar(bool innerBoxIsScrolled) {
     return SliverAppBar(
-      expandedHeight: 200,
+      expandedHeight: 194,
       floating: false,
       pinned: true,
       snap: false,
       elevation: 0,
-      backgroundColor: _forest,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
+      scrolledUnderElevation: 0,
+      backgroundColor: _role.deep,
+      surfaceTintColor: Colors.transparent,
+      systemOverlayStyle: AppOverlays.onHero,
+      automaticallyImplyLeading: false,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          bottom: Radius.circular(AppDimensions.radiusXL),
+        ),
+      ),
+      leadingWidth: 62,
       leading: Padding(
-        padding: const EdgeInsets.only(left: 8),
-        child: IconButton(
-          icon: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16),
+        padding: const EdgeInsets.only(left: 20),
+        child: Center(
+          child: HeaderIconButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Back',
+            onTap: () => Navigator.pop(context),
           ),
-          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      titleSpacing: 12,
+      centerTitle: false,
+      title: AnimatedOpacity(
+        duration: AppDurations.fast,
+        opacity: innerBoxIsScrolled ? 1 : 0,
+        child: Text(
+          'Track donations',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.outfit(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
+            color: Colors.white,
+          ),
         ),
       ),
       flexibleSpace: FlexibleSpaceBar(
         collapseMode: CollapseMode.pin,
-        background: Stack(
-          fit: StackFit.expand,
-          children: [
-            Container(decoration: const BoxDecoration(gradient: _heroGradient)),
-            // Subtle blob
-            Positioned(
-              right: -20,
-              top: -20,
-              child: _Blob(size: 130, color: _leaf.withOpacity(0.28)),
-            ),
-            Positioned.fill(child: CustomPaint(painter: _DotGridPainter())),
-            // Title content
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 48,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 180),
-                opacity: innerBoxIsScrolled ? 0 : 1,
-                child: IgnorePointer(
-                  ignoring: innerBoxIsScrolled,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Track Donations',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.6,
-                                    height: 1.1,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: const BoxDecoration(
-                                        color: _sprout,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    const Text(
-                                      'Monitor your giving journey',
-                                      style: TextStyle(
-                                        color: Color(0xFF9DC99A),
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+        background: DecoratedBox(
+          decoration: BoxDecoration(gradient: _role.hero),
+          child: CustomPaint(
+            painter: const FurrowPainter(),
+            child: SafeArea(
+              bottom: false,
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, _tabBarHeight + 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Track donations',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                          height: 1.15,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Monitor your giving journey, from post to pickup',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: Colors.white.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
       bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(48),
+        preferredSize: const Size.fromHeight(_tabBarHeight),
         child: Container(
-          color: _forest,
+          height: 44,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(AppDimensions.radiusRound),
+          ),
           child: TabBar(
             controller: _tabController,
-            indicatorColor: _sprout,
-            indicatorWeight: 3,
-            indicatorSize: TabBarIndicatorSize.label,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white.withOpacity(0.5),
-            labelStyle: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-              letterSpacing: 0.1,
+            indicator: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppDimensions.radiusRound),
             ),
-            unselectedLabelStyle: const TextStyle(
-              fontWeight: FontWeight.w500,
-              fontSize: 14,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicatorPadding: EdgeInsets.zero,
+            dividerColor: Colors.transparent,
+            dividerHeight: 0,
+            labelPadding: EdgeInsets.zero,
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+            labelColor: _role.deep,
+            unselectedLabelColor: Colors.white.withValues(alpha: 0.82),
+            labelStyle: GoogleFonts.inter(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+            ),
+            unselectedLabelStyle: GoogleFonts.inter(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
             ),
             tabs: const [
-              Tab(text: 'My Donations'),
-              Tab(text: 'Analytics'),
+              Tab(height: 36, text: 'Donations'),
+              Tab(height: 36, text: 'Analytics'),
             ],
           ),
         ),
@@ -274,56 +301,154 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
   // ─── DONATIONS TAB ────────────────────────────────────────────────────────
 
   Widget _buildDonationsTab() {
-    return Column(
-      children: [
-        _buildFilterChips(),
-        Expanded(child: _buildDonationsList()),
-      ],
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const SizedBox.shrink();
+
+    _donationsStream ??= FirebaseFirestore.instance
+        .collection('donations')
+        .where('donorId', isEqualTo: user.uid)
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: _donationsStream,
+      builder: (context, snapshot) {
+        final waiting = snapshot.connectionState == ConnectionState.waiting;
+        final failed = !waiting && snapshot.hasError;
+
+        var donations = <Donation>[];
+        Map<String, int>? counts;
+
+        if (!waiting && !failed) {
+          final docs = snapshot.data?.docs ?? [];
+
+          // Map to Donation models
+          donations = docs.map((doc) {
+            final data = doc.data() as Map<String, dynamic>;
+            data['id'] = doc.id; // ensure ID is set
+
+            // Handle Timestamp to String for fromMap
+            if (data['postedDate'] == null) {
+              if (data['createdAt'] is Timestamp) {
+                data['postedDate'] = (data['createdAt'] as Timestamp).toDate().toIso8601String();
+              } else {
+                data['postedDate'] = DateTime.now().toIso8601String();
+              }
+            } else if (data['postedDate'] is Timestamp) {
+              data['postedDate'] = (data['postedDate'] as Timestamp).toDate().toIso8601String();
+            }
+
+            if (data['pickupDate'] is Timestamp) {
+              data['pickupDate'] = (data['pickupDate'] as Timestamp).toDate().toIso8601String();
+            }
+
+            return Donation.fromMap(data);
+          }).toList();
+
+          // Counts for the filter chips (before filtering)
+          counts = {
+            for (final f in filters)
+              f: f == 'All'
+                  ? donations.length
+                  : donations.where((d) => d.status.toLowerCase() == f.toLowerCase()).length,
+          };
+
+          // Apply filter
+          if (_selectedFilter != 'All') {
+            donations = donations.where((d) => d.status.toLowerCase() == _selectedFilter.toLowerCase()).toList();
+          }
+
+          // Sort descending by date
+          donations.sort((a, b) => b.postedDate.compareTo(a.postedDate));
+        }
+
+        late final Widget content;
+        if (waiting) {
+          content = const Align(
+            key: ValueKey('loading'),
+            alignment: Alignment.topCenter,
+            child: SkeletonList(
+              count: 4,
+              padding: EdgeInsets.fromLTRB(20, 6, 20, 24),
+            ),
+          );
+        } else if (failed) {
+          content = SingleChildScrollView(
+            key: const ValueKey('error'),
+            child: AppEmptyState(
+              icon: Icons.cloud_off_rounded,
+              color: AppColors.error,
+              title: 'Couldn\'t load your donations',
+              message: 'Error: ${snapshot.error}',
+            ),
+          );
+        } else if (donations.isEmpty) {
+          final all = _selectedFilter == 'All';
+          content = SingleChildScrollView(
+            key: ValueKey('empty-$_selectedFilter'),
+            child: AppEmptyState(
+              icon: all ? Icons.volunteer_activism_rounded : Icons.inbox_rounded,
+              color: _role.mid,
+              title: all ? 'No donations yet' : 'No ${_selectedFilter.toLowerCase()} donations',
+              message: all
+                  ? 'Donations you post will show up here so you can follow them.'
+                  : 'Nothing matches this status right now. Try a different filter.',
+              actionLabel: all ? null : 'Show all',
+              onAction: all ? null : () => _selectFilter('All'),
+            ),
+          );
+        } else {
+          final entrance = _listEntranceAt ??= DateTime.now();
+          final staggering =
+              DateTime.now().difference(entrance) < const Duration(milliseconds: 1000);
+          content = ListView.separated(
+            key: ValueKey('list-$_selectedFilter'),
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+            itemCount: donations.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final card = _buildDonationCard(donations[index]);
+              if (staggering && index < 8) {
+                return FadeSlideIn(index: index, child: card);
+              }
+              return card;
+            },
+          );
+        }
+
+        return Column(
+          children: [
+            _buildFilterChips(counts),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: AppDurations.medium,
+                switchInCurve: AppMotion.enter,
+                switchOutCurve: AppMotion.exit,
+                child: content,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildFilterChips() {
-    return Container(
-      height: 56,
-      color: _mist,
-      child: ListView.builder(
+  Widget _buildFilterChips([Map<String, int>? counts]) {
+    return SizedBox(
+      height: 60,
+      child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         itemCount: filters.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final filter = filters[index];
-          final isSelected = filter == _selectedFilter;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () => setState(() => _selectedFilter = filter),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isSelected ? _leaf : _cardBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isSelected ? _leaf : _divider,
-                    width: isSelected ? 0 : 0.5,
-                  ),
-                  boxShadow: isSelected
-                      ? [
-                          BoxShadow(color: _leaf.withOpacity(0.25), blurRadius: 8, offset: const Offset(0, 3))
-                        ]
-                      : [],
-                ),
-                child: Text(
-                  filter,
-                  style: TextStyle(
-                    color: isSelected ? Colors.white : _slate,
-                    fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ),
+          return Center(
+            child: AppFilterChip(
+              label: filter,
+              selected: filter == _selectedFilter,
+              color: _role.mid,
+              count: counts?[filter],
+              onTap: () => _selectFilter(filter),
             ),
           );
         },
@@ -331,329 +456,97 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     );
   }
 
-  Widget _buildDonationsList() {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return const SizedBox.shrink();
-
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('donations').where('donorId', isEqualTo: user.uid).snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(_leaf)));
-        }
-
-        if (snapshot.hasError) {
-          return Center(child: Text('Error: ${snapshot.error}', style: const TextStyle(color: Colors.red)));
-        }
-
-        final docs = snapshot.data?.docs ?? [];
-        
-        // Map to Donation models
-        var donations = docs.map((doc) {
-          final data = doc.data() as Map<String, dynamic>;
-          data['id'] = doc.id; // ensure ID is set
-          
-          // Handle Timestamp to String for fromMap
-          if (data['postedDate'] == null) {
-              if (data['createdAt'] is Timestamp) {
-                  data['postedDate'] = (data['createdAt'] as Timestamp).toDate().toIso8601String();
-              } else {
-                  data['postedDate'] = DateTime.now().toIso8601String();
-              }
-          } else if (data['postedDate'] is Timestamp) {
-              data['postedDate'] = (data['postedDate'] as Timestamp).toDate().toIso8601String();
-          }
-
-          if (data['pickupDate'] is Timestamp) {
-            data['pickupDate'] = (data['pickupDate'] as Timestamp).toDate().toIso8601String();
-          }
-
-          return Donation.fromMap(data);
-        }).toList();
-
-        // Apply filter
-        if (_selectedFilter != 'All') {
-          donations = donations.where((d) => d.status.toLowerCase() == _selectedFilter.toLowerCase()).toList();
-        }
-
-        // Sort descending by date
-        donations.sort((a, b) => b.postedDate.compareTo(a.postedDate));
-
-        if (donations.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    color: _dew,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: const Center(
-                    child: Icon(Icons.inbox_outlined, size: 28, color: _leaf),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'No donations found',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Try a different filter',
-                  style: TextStyle(fontSize: 13, color: _slate),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          itemCount: donations.length,
-          itemBuilder: (context, index) {
-            return _buildDonationCard(donations[index]);
-          },
-        );
-      },
-    );
-  }
-
   Widget _buildDonationCard(Donation donation) {
-    final sColor = _statusColor(donation.status);
-    final sBg = _statusBg(donation.status);
-    final sIcon = _statusIcon(donation.status);
-    final daysSince = DateTime.now().difference(donation.postedDate).inDays;
+    final hasRecipient = donation.recipientName != null && donation.recipientName!.trim().isNotEmpty;
+    final hasPickup = donation.status == 'matched' && donation.pickupDate != null;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: _forest.withOpacity(0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+    return AppCard(
+      onTap: () => _showDonationDetails(donation),
+      padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Thumbnail, title, meta, status, menu ──
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppNetworkImage(
+                url: donation.imageUrls.isNotEmpty ? donation.imageUrls.first : null,
+                width: 64,
+                height: 64,
+                borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+                placeholderIcon: _getCategoryIcon(donation.category),
+                placeholderColor: _role.mid,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      donation.title,
+                      style: _cardTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${donation.category} · ${donation.quantity}',
+                      style: _meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 8),
+                    _statusPill(donation.status, dense: true),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: IconButton(
+                  tooltip: 'More options',
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.more_horiz_rounded, size: 22, color: AppColors.slate),
+                  onPressed: () => _showOptionsMenu(donation),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: () => _showDonationDetails(donation),
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
+
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Top row: status pill + time + menu ──
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, thickness: 1, color: AppColors.divider),
+                ),
+
+                // ── Numbers ──
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: sBg,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(sIcon, size: 13, color: sColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            donation.status.toUpperCase(),
-                            style: TextStyle(
-                              color: sColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      daysSince == 0 ? 'Today' : '${daysSince}d ago',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _slate.withOpacity(0.7),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: () => _showOptionsMenu(donation),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: _mist,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(Icons.more_horiz_rounded, size: 18, color: _slate),
-                      ),
-                    ),
+                    Expanded(child: _buildStatItem('${donation.views}', 'Views')),
+                    _buildStatDivider(),
+                    Expanded(child: _buildStatItem('${donation.requests}', 'Requests')),
+                    _buildStatDivider(),
+                    Expanded(child: _buildStatItem(_relativeTime(donation.postedDate), 'Posted')),
                   ],
                 ),
 
-                const SizedBox(height: 12),
-
-                // ── Title row ──
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _dew,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          _getCategoryIcon(donation.category),
-                          size: 22,
-                          color: _leaf,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            donation.title,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: _ink,
-                              letterSpacing: -0.2,
-                              height: 1.2,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '${donation.category} · ${donation.quantity}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: _slate,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 12),
-
-                // ── Stats row ──
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: _mist,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildStatItem(Icons.visibility_outlined, '${donation.views}', 'Views'),
-                          ),
-                          _buildStatDivider(),
-                          Expanded(
-                            child: _buildStatItem(Icons.favorite_border_rounded, '${donation.requests}', 'Requests'),
-                          ),
-                        ],
-                      ),
-                      if (donation.recipientName != null && donation.recipientName!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.75),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: _divider, width: 0.7),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.person_outline_rounded, size: 15, color: _slate),
-                              const SizedBox(width: 6),
-                              const Text(
-                                'Recipient:',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: _slate,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  donation.recipientName!,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: _ink,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                // ── Pickup banner ──
-                if (donation.status == 'matched' && donation.pickupDate != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF3E0),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _clay.withOpacity(0.3), width: 0.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.schedule_rounded, size: 14, color: _clay),
-                        const SizedBox(width: 7),
-                        Text(
-                          'Pickup: ${_formatDate(donation.pickupDate!)}',
-                          style: TextStyle(
-                            color: _clay,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                if (hasRecipient) ...[
+                  const SizedBox(height: 12),
+                  _buildCardNote(Icons.person_outline_rounded, 'Recipient', donation.recipientName!),
+                ],
+                if (hasPickup) ...[
+                  SizedBox(height: hasRecipient ? 6 : 12),
+                  _buildCardNote(Icons.schedule_rounded, 'Pickup', _formatDate(donation.pickupDate!)),
                 ],
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -662,39 +555,43 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     return Container(
       width: 1,
       height: 28,
-      color: _divider,
+      color: AppColors.divider,
       margin: const EdgeInsets.symmetric(horizontal: 12),
     );
   }
 
-  Widget _buildStatItem(IconData icon, String value, String label) {
-    return Row(
+  Widget _buildStatItem(String value, String label) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 14, color: _slate),
+        Text(value, style: _figure, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 2),
+        Text(label, style: _caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
+    );
+  }
+
+  Widget _buildCardNote(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 15, color: AppColors.slate),
         const SizedBox(width: 6),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: _ink,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        Text(label, style: _meta),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+              height: 1.3,
             ),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: _slate,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -706,179 +603,225 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const SizedBox.shrink();
 
+    _analyticsStream ??= FirebaseFirestore.instance
+        .collection('donations')
+        .where('donorId', isEqualTo: user.uid)
+        .snapshots();
+
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('donations').where('donorId', isEqualTo: user.uid).snapshots(),
+      stream: _analyticsStream,
       builder: (context, snapshot) {
+        late final Widget content;
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(_leaf))));
+          content = _buildAnalyticsSkeleton();
+        } else {
+          content = _buildAnalyticsContent(snapshot.data?.docs ?? []);
         }
-
-        final docs = snapshot.data?.docs ?? [];
-        
-        int totalDonations = docs.length;
-        int completedDonations = 0;
-        int totalViews = 0;
-        int totalRequests = 0;
-        Map<String, int> categoryCounts = {};
-
-        for (var doc in docs) {
-          final data = doc.data() as Map<String, dynamic>;
-          if (data['status'] == 'completed') completedDonations++;
-          totalViews += (data['views'] as num?)?.toInt() ?? 0;
-          totalRequests += (data['requests'] as num?)?.toInt() ?? 0;
-          
-          final category = data['category'] as String? ?? 'Other';
-          categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
-        }
-
-        // Sort categories by count
-        final sortedCategories = categoryCounts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-          
-        final maxCategoryCount = sortedCategories.isEmpty ? 1 : sortedCategories.first.value;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── Impact header ──
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: _heroGradient,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: -10,
-                      top: -10,
-                      child: _Blob(size: 90, color: _leaf.withOpacity(0.3)),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Your Impact',
-                          style: TextStyle(
-                            color: Color(0xFF9DC99A),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Making a difference\nevery day',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // ── 2×2 analytics grid ──
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildAnalyticsCard('$totalDonations', 'Total\nDonations', Icons.volunteer_activism_rounded, _leaf, _dew),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildAnalyticsCard('$completedDonations', 'Completed', Icons.task_alt_rounded, _sprout, const Color(0xFFEAF7EA)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildAnalyticsCard('$totalViews', 'Total\nViews', Icons.visibility_rounded, _sky, const Color(0xFFE7F3FB)),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildAnalyticsCard('$totalRequests', 'Total\nRequests', Icons.favorite_rounded, _clay, const Color(0xFFFAEEE5)),
-                  ),
-                ],
-              ),
-
-              if (sortedCategories.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                // ── Category bars ──
-                _buildSectionCard(
-                  title: 'Most Donated Categories',
-                  child: Column(
-                    children: sortedCategories.take(3).map((entry) {
-                      final colors = [_clay, _sky, _leaf];
-                      final colorIndex = sortedCategories.indexOf(entry) % colors.length;
-                      return _buildCategoryBar(entry.key, entry.value, maxCategoryCount, colors[colorIndex]);
-                    }).toList(),
-                  ),
-                ),
-              ],
-            ],
-          ),
+        return AnimatedSwitcher(
+          duration: AppDurations.medium,
+          switchInCurve: AppMotion.enter,
+          switchOutCurve: AppMotion.exit,
+          child: content,
         );
       },
     );
   }
 
-  Widget _buildAnalyticsCard(String value, String label, IconData icon, Color color, Color bgColor) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: color.withOpacity(0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+  Widget _buildAnalyticsSkeleton() {
+    Widget row() => const Row(
+          children: [
+            Expanded(child: Skeleton(height: 116, radius: AppDimensions.radiusL)),
+            SizedBox(width: 12),
+            Expanded(child: Skeleton(height: 116, radius: AppDimensions.radiusL)),
+          ],
+        );
+    return SingleChildScrollView(
+      key: const ValueKey('analytics-loading'),
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(10),
+          const Skeleton(width: 140, height: 18),
+          const SizedBox(height: 16),
+          row(),
+          const SizedBox(height: 12),
+          row(),
+          const SizedBox(height: 28),
+          const Skeleton(width: 190, height: 18),
+          const SizedBox(height: 16),
+          const Skeleton(height: 150, radius: AppDimensions.radiusL),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnalyticsContent(List<QueryDocumentSnapshot> docs) {
+    int totalDonations = docs.length;
+    int completedDonations = 0;
+    int totalViews = 0;
+    int totalRequests = 0;
+    Map<String, int> categoryCounts = {};
+    final activity = <({String title, String status, DateTime? date})>[];
+
+    for (var doc in docs) {
+      final data = doc.data() as Map<String, dynamic>;
+      if (data['status'] == 'completed') completedDonations++;
+      totalViews += (data['views'] as num?)?.toInt() ?? 0;
+      totalRequests += (data['requests'] as num?)?.toInt() ?? 0;
+
+      final category = data['category'] as String? ?? 'Other';
+      categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+
+      activity.add((
+        title: (data['title'] as String?)?.trim().isNotEmpty == true
+            ? (data['title'] as String).trim()
+            : 'Untitled donation',
+        status: data['status'] as String? ?? '',
+        date: _docDate(data),
+      ));
+    }
+
+    // Sort categories by count
+    final sortedCategories = categoryCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final maxCategoryCount = sortedCategories.isEmpty ? 1 : sortedCategories.first.value;
+
+    // Most recently posted first; undated entries last.
+    activity.sort((a, b) {
+      if (a.date == null && b.date == null) return 0;
+      if (a.date == null) return 1;
+      if (b.date == null) return -1;
+      return b.date!.compareTo(a.date!);
+    });
+    final recent = activity.take(5).toList();
+    final topCategories = sortedCategories.take(5).toList();
+
+    return SingleChildScrollView(
+      key: const ValueKey('analytics-content'),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Summary ──
+          const FadeSlideIn(
+            index: 0,
+            child: SectionHeader(
+              title: 'Your impact',
+              subtitle: 'Making a difference every day',
             ),
-            child: Icon(icon, color: color, size: 18),
           ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-              color: color,
-              letterSpacing: -1,
+          const SizedBox(height: 14),
+          FadeSlideIn(
+            index: 1,
+            child: Row(
+              children: [
+                Expanded(
+                  child: StatTile(
+                    icon: Icons.volunteer_activism_rounded,
+                    label: 'Total donations',
+                    count: totalDonations,
+                    color: _role.mid,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: StatTile(
+                    icon: Icons.task_alt_rounded,
+                    label: 'Completed',
+                    count: completedDonations,
+                    color: _role.mid,
+                  ),
+                ),
+              ],
             ),
           ),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _slate,
-              fontWeight: FontWeight.w500,
-              height: 1.3,
+          const SizedBox(height: 12),
+          FadeSlideIn(
+            index: 2,
+            child: Row(
+              children: [
+                Expanded(
+                  child: StatTile(
+                    icon: Icons.visibility_rounded,
+                    label: 'Total views',
+                    count: totalViews,
+                    color: _role.mid,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: StatTile(
+                    icon: Icons.favorite_rounded,
+                    label: 'Total requests',
+                    count: totalRequests,
+                    color: _role.mid,
+                  ),
+                ),
+              ],
             ),
           ),
+
+          if (docs.isEmpty)
+            FadeSlideIn(
+              index: 3,
+              child: AppEmptyState(
+                compact: true,
+                icon: Icons.insights_rounded,
+                color: _role.mid,
+                title: 'Nothing to chart yet',
+                message: 'Post a donation and your categories and activity will appear here.',
+              ),
+            ),
+
+          // ── Category bars ──
+          if (topCategories.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            FadeSlideIn(
+              index: 3,
+              child: _buildSectionCard(
+                title: 'Most donated categories',
+                subtitle: 'Number of donations per category',
+                child: Column(
+                  children: [
+                    for (var i = 0; i < topCategories.length; i++)
+                      _buildCategoryBar(
+                        topCategories[i].key,
+                        topCategories[i].value,
+                        maxCategoryCount,
+                        isLast: i == topCategories.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
+          // ── Recent activity ──
+          if (recent.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            FadeSlideIn(
+              index: 4,
+              child: _buildSectionCard(
+                title: 'Recent activity',
+                subtitle: 'Your latest posts and where they stand',
+                child: Column(
+                  children: [
+                    for (var i = 0; i < recent.length; i++)
+                      _buildActivityItem(
+                        _statusIcon(recent[i].status),
+                        recent[i].title,
+                        recent[i].date == null
+                            ? _statusLabel(recent[i].status)
+                            : '${_statusLabel(recent[i].status)} · posted ${_relativeTime(recent[i].date!).toLowerCase()}',
+                        isLast: i == recent.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -887,151 +830,144 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
   Widget _buildSectionCard({
     required String title,
     required Widget child,
+    String? subtitle,
     String? actionLabel,
     VoidCallback? onAction,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: _cardBg,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: _forest.withOpacity(0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 3,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: _sprout,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: _ink,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              if (actionLabel != null && onAction != null) ...[
-                const Spacer(),
-                GestureDetector(
-                  onTap: onAction,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: _dew,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: _leaf,
-                      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: title,
+          subtitle: subtitle,
+          actionLabel: actionLabel,
+          onAction: onAction,
+        ),
+        const SizedBox(height: 14),
+        AppCard(
+          padding: const EdgeInsets.all(16),
+          child: child,
+        ),
+      ],
+    );
+  }
+
+  /// One row of the category chart: label left, count right, bar beneath.
+  /// Every bar is the same hue — length is the only encoding.
+  Widget _buildCategoryBar(String category, int count, int max, {bool isLast = false}) {
+    final fraction = max <= 0 ? 0.0 : (count / max).clamp(0.0, 1.0);
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+    return Semantics(
+      label: '$category, $count ${count == 1 ? 'donation' : 'donations'}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
                     ),
                   ),
                 ),
+                const SizedBox(width: 12),
+                Text(
+                  '$count',
+                  style: GoogleFonts.inter(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ],
-            ],
-          ),
-          const SizedBox(height: 16),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoryBar(String category, int count, int max, Color color) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                category,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _ink,
-                ),
-              ),
-              Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: count / max,
-              backgroundColor: _mist,
-              valueColor: AlwaysStoppedAnimation<Color>(color),
-              minHeight: 7,
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: fraction),
+              duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 450),
+              curve: AppMotion.emphasized,
+              builder: (context, value, _) => Container(
+                height: 8,
+                decoration: BoxDecoration(
+                  color: AppColors.dew,
+                  borderRadius: BorderRadius.circular(AppDimensions.radiusRound),
+                ),
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: value,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryGreen,
+                      borderRadius: BorderRadius.circular(AppDimensions.radiusRound),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildActivityItem(IconData icon, String text, String time, Color accentColor) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+  /// One step of the activity timeline: badge on a connecting rail, text, time.
+  Widget _buildActivityItem(IconData icon, String text, String time, {bool isLast = false}) {
+    return IntrinsicHeight(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: accentColor.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Center(child: Icon(icon, size: 16, color: accentColor)),
+          Column(
+            children: [
+              IconBadge(icon: icon, color: _role.mid, size: 34),
+              if (!isLast)
+                Expanded(
+                  child: Container(
+                    width: 1.5,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    color: AppColors.divider,
+                  ),
+                ),
+            ],
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: _ink,
-                    height: 1.35,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                      height: 1.3,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  time,
-                  style: TextStyle(fontSize: 11, color: _slate),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    time,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _caption.copyWith(fontSize: 11.5),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1042,6 +978,8 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
   // ─── BOTTOM SHEET: DONATION DETAILS ───────────────────────────────────────
 
   void _showDonationDetails(Donation donation) {
+    final hasRecipient = donation.recipientName != null && donation.recipientName!.trim().isNotEmpty;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1053,196 +991,171 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
         expand: false,
         builder: (context, scrollController) => Container(
           decoration: const BoxDecoration(
-            color: _cardBg,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(AppDimensions.radiusXL)),
           ),
-          child: Column(
+          clipBehavior: Clip.antiAlias,
+          child: ListView(
+            controller: scrollController,
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).padding.bottom),
             children: [
-              // Handle
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Container(
-                  width: 36,
-                  height: 4,
+              const SheetHandle(),
+              const SizedBox(height: 8),
+              // Sheet header
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppNetworkImage(
+                    url: donation.imageUrls.isNotEmpty ? donation.imageUrls.first : null,
+                    width: 60,
+                    height: 60,
+                    borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+                    placeholderIcon: _getCategoryIcon(donation.category),
+                    placeholderColor: _role.mid,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          donation.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.outfit(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            height: 1.2,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          donation.category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _meta,
+                        ),
+                        const SizedBox(height: 8),
+                        _statusPill(donation.status),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              // Description
+              if (donation.description.trim().isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: _divider,
-                    borderRadius: BorderRadius.circular(2),
+                    color: AppColors.mist,
+                    borderRadius: BorderRadius.circular(AppDimensions.radiusM),
+                  ),
+                  child: Text(
+                    donation.description,
+                    style: GoogleFonts.inter(
+                      fontSize: 13.5,
+                      color: AppColors.slate,
+                      height: 1.55,
+                    ),
                   ),
                 ),
-              ),
-              // Sheet header
+                const SizedBox(height: 12),
+              ],
+
+              // Numbers
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
-                    Container(
-                      width: 46,
-                      height: 46,
-                      decoration: BoxDecoration(
-                        color: _dew,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          _getCategoryIcon(donation.category),
-                          size: 24,
-                          color: _leaf,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            donation.title,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: _ink,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          Text(
-                            donation.category,
-                            style: TextStyle(fontSize: 12, color: _slate),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: _statusBg(donation.status),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        donation.status.toUpperCase(),
-                        style: TextStyle(
-                          color: _statusColor(donation.status),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                    ),
+                    Expanded(child: _buildStatItem('${donation.views}', 'Views')),
+                    _buildStatDivider(),
+                    Expanded(child: _buildStatItem('${donation.requests}', 'Requests')),
+                    _buildStatDivider(),
+                    Expanded(child: _buildStatItem(_relativeTime(donation.postedDate), 'Posted')),
                   ],
                 ),
               ),
-              // Scrollable content
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Description card
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _mist,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          donation.description,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: _slate,
-                            height: 1.55,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      // Detail rows
-                      _buildDetailRow('Quantity', donation.quantity),
-                      _buildDetailRow('Condition', donation.condition),
-                      _buildDetailRow('Location', donation.location),
-                      _buildDetailRow('Posted', _formatDate(donation.postedDate)),
-                      const SizedBox(height: 24),
-                      // Action buttons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: () => Navigator.pop(context),
-                              style: OutlinedButton.styleFrom(
-                                side: BorderSide(color: _leaf, width: 1.5),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                padding: const EdgeInsets.symmetric(vertical: 13),
-                              ),
-                              child: const Text(
-                                'Edit',
-                                style: TextStyle(
-                                  color: _leaf,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () => Navigator.pop(context),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _leaf,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                padding: const EdgeInsets.symmetric(vertical: 13),
-                              ),
-                              child: const Text(
-                                'Mark Complete',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+              const Padding(
+                padding: EdgeInsets.only(top: 8, bottom: 4),
+                child: Divider(height: 1, thickness: 1, color: AppColors.divider),
+              ),
+
+              // Detail rows
+              InfoRow(
+                icon: Icons.inventory_2_rounded,
+                label: 'Quantity',
+                value: donation.quantity,
+                color: _role.mid,
+              ),
+              InfoRow(
+                icon: Icons.fact_check_rounded,
+                label: 'Condition',
+                value: donation.condition,
+                color: _role.mid,
+              ),
+              InfoRow(
+                icon: Icons.location_on_rounded,
+                label: 'Location',
+                value: donation.location,
+                color: _role.mid,
+              ),
+              InfoRow(
+                icon: Icons.calendar_today_rounded,
+                label: 'Posted',
+                value: _formatDate(donation.postedDate),
+                color: _role.mid,
+              ),
+              if (hasRecipient)
+                InfoRow(
+                  icon: Icons.person_rounded,
+                  label: 'Recipient',
+                  value: donation.recipientName!,
+                  color: _role.mid,
                 ),
+              if (donation.pickupDate != null)
+                InfoRow(
+                  icon: Icons.schedule_rounded,
+                  label: 'Pickup',
+                  value: _formatDate(donation.pickupDate!),
+                  color: _role.mid,
+                ),
+              const SizedBox(height: 20),
+
+              // Action buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.edit_rounded, size: 18),
+                        label: const Text('Edit'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: GradientButton(
+                      label: 'Mark Complete',
+                      icon: Icons.task_alt_rounded,
+                      height: 52,
+                      gradient: AppColors.primaryGradient,
+                      glowColor: _role.mid,
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: _slate,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const Spacer(),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 13,
-              color: _ink,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1255,51 +1168,62 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: const BoxDecoration(
-          color: _cardBg,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppDimensions.radiusXL)),
         ),
+        clipBehavior: Clip.antiAlias,
         child: SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SheetHandle(),
               Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 8),
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: _divider,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        donation.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.outfit(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    _statusPill(donation.status, dense: true),
+                  ],
                 ),
               ),
               _buildOptionTile(
                 icon: Icons.edit_rounded,
-                iconColor: _leaf,
-                iconBg: _dew,
                 label: 'Edit Donation',
                 onTap: () => Navigator.pop(context),
               ),
               _buildOptionTile(
                 icon: Icons.share_rounded,
-                iconColor: _sky,
-                iconBg: const Color(0xFFE7F3FB),
                 label: 'Share',
                 onTap: () => Navigator.pop(context),
               ),
               if (donation.status == 'active')
                 _buildOptionTile(
                   icon: Icons.pause_circle_rounded,
-                  iconColor: _clay,
-                  iconBg: const Color(0xFFFAEEE5),
                   label: 'Pause Donation',
                   onTap: () => Navigator.pop(context),
                 ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                child: Divider(height: 1, thickness: 1, color: AppColors.divider),
+              ),
               _buildOptionTile(
                 icon: Icons.delete_rounded,
-                iconColor: const Color(0xFFD63B2F),
-                iconBg: const Color(0xFFFEF0EF),
                 label: 'Delete',
+                destructive: true,
                 onTap: () {
                   Navigator.pop(context);
                   _confirmDelete(donation);
@@ -1315,35 +1239,31 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
 
   Widget _buildOptionTile({
     required IconData icon,
-    required Color iconColor,
-    required Color iconBg,
     required String label,
     required VoidCallback onTap,
+    bool destructive = false,
   }) {
+    final color = destructive ? AppColors.error : _role.mid;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
+              IconBadge(icon: icon, color: color, size: 40),
               const SizedBox(width: 14),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: label == 'Delete' ? const Color(0xFFD63B2F) : _ink,
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: destructive ? AppColors.error : AppColors.ink,
+                  ),
                 ),
               ),
             ],
@@ -1358,97 +1278,29 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
   void _confirmDelete(Donation donation) {
     showDialog(
       context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFEF0EF),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.delete_rounded, color: Color(0xFFD63B2F), size: 28),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Delete Donation?',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: _ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'This action cannot be undone.',
-                style: TextStyle(fontSize: 13, color: _slate),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: _divider),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: const Text(
-                        'Cancel',
-                        style: TextStyle(
-                          color: _slate,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: const Text('Donation deleted'),
-                            backgroundColor: _forest,
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFD63B2F),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      child: const Text(
-                        'Delete',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this donation?'),
+        content: Text(
+          '"${donation.title}" will be removed from your donations, and this cannot be undone.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            style: TextButton.styleFrom(foregroundColor: AppColors.slate),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              AppSnack.success(context, 'Donation deleted');
+            },
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
       ),
     );
   }
@@ -1475,103 +1327,25 @@ class _DonationTrackingScreenState extends State<DonationTrackingScreen> with Si
   String _formatDate(DateTime date) {
     return '${date.day}/${date.month}/${date.year}';
   }
-
-  List<Donation> _getSampleDonations() {
-    return [
-      Donation(
-        id: '1',
-        title: 'Fresh Vegetables Pack',
-        description: '5kg mixed fresh vegetables from farm',
-        category: 'Food',
-        quantity: '5 kg',
-        condition: 'Excellent',
-        donorId: 'donor1',
-        donorName: 'John Doe',
-        location: 'Chennai',
-        status: 'matched',
-        postedDate: DateTime.now().subtract(const Duration(days: 2)),
-        views: 45,
-        requests: 8,
-        recipientId: 'rec1',
-        recipientName: 'NGO Helper',
-        pickupDate: DateTime.now().add(const Duration(days: 1)),
-      ),
-      Donation(
-        id: '2',
-        title: 'Winter Clothes Bundle',
-        description: '10 pieces of winter clothing in good condition',
-        category: 'Clothes',
-        quantity: '10 pieces',
-        condition: 'Good',
-        donorId: 'donor1',
-        donorName: 'John Doe',
-        location: 'Chennai',
-        status: 'active',
-        postedDate: DateTime.now().subtract(const Duration(days: 5)),
-        views: 67,
-        requests: 12,
-      ),
-      Donation(
-        id: '3',
-        title: 'Educational Books Set',
-        description: 'Collection of NCERT books for class 10',
-        category: 'Books',
-        quantity: '15 books',
-        condition: 'Like New',
-        donorId: 'donor1',
-        donorName: 'John Doe',
-        location: 'Chennai',
-        status: 'completed',
-        postedDate: DateTime.now().subtract(const Duration(days: 10)),
-        views: 89,
-        requests: 15,
-        recipientId: 'rec2',
-        recipientName: 'School Aid',
-      ),
-    ];
-  }
 }
 
-// ─── SHARED HELPERS (copied from donor dashboard) ─────────────────────────
+/// Keeps a tab's subtree (and its stream subscription) alive while the other
+/// tab is showing.
+class _KeepAlive extends StatefulWidget {
+  final Widget child;
+  const _KeepAlive({required this.child});
 
-class _Blob extends StatelessWidget {
-  final double size;
-  final Color color;
-  const _Blob({required this.size, required this.color});
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(size * 0.6),
-          topRight: Radius.circular(size * 0.3),
-          bottomLeft: Radius.circular(size * 0.4),
-          bottomRight: Radius.circular(size * 0.7),
-        ),
-      ),
-    );
+    super.build(context);
+    return widget.child;
   }
-}
-
-class _DotGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withOpacity(0.06)
-      ..style = PaintingStyle.fill;
-    const spacing = 22.0;
-    const radius = 1.2;
-    for (double x = 0; x < size.width; x += spacing) {
-      for (double y = 0; y < size.height; y += spacing) {
-        canvas.drawCircle(Offset(x, y), radius, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DotGridPainter old) => false;
 }

@@ -1,0 +1,142 @@
+@import 'tailwindcss';
+
+/* HarvestHub design tokens. Same palette as the mobile app: forest for
+   donors, ocean for NGOs, earth for farmers, and wheat gold as the one
+   accent. Layout idea: a dark forest "field" for hero moments, pale paper
+   for working surfaces, and the clock (timers, timelines) as the hero. */
+@theme {
+  --font-display: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  --color-forest: #1a3a1f;
+  --color-pine: #16432a;
+  --color-deep: #1f5a38;
+  --color-leaf: #2f7d4d;
+  --color-sprout: #6bbf6a;
+  --color-dew: #e8f4ea;
+
+  --color-wheat: #edb93c;
+  --color-wheat-deep: #b07a0c;
+  --color-wheat-pale: #fcf4dd;
+
+  --color-ocean: #0f3d4c;
+  --color-wave: #1a6b8a;
+  --color-foam: #e4f2f8;
+
+  --color-soil: #4a2e1c;
+  --color-earth: #8a5a3c;
+  --color-clay: #d4956a;
+  --color-clay-pale: #faf2eb;
+
+  --color-ink: #0f1f12;
+  --color-slate: #586a60;
+  --color-muted: #6c7b73;
+  --color-faint: #9aa8a0;
+  --color-line: #dfe7e1;
+  --color-mist: #eef3ef;
+  --color-paper: #f5f8f5;
+
+  --color-ok: #2f7d4d;
+  --color-warn: #c9770b;
+  --color-bad: #d63b2f;
+  --color-info: #1a6b8a;
+  --color-warn-pale: #fff3df;
+  --color-bad-pale: #fdecea;
+
+  --shadow-card: 0 2px 10px rgb(15 31 18 / 0.05);
+  --shadow-lift: 0 12px 28px rgb(15 31 18 / 0.14);
+
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --animate-shimmer: shimmer 1.3s linear infinite;
+  --animate-float: float 5s ease-in-out infinite;
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-8px);
+    }
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-leaf;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Plough-lines seen from above: the app's one decorative motif. Drawn on
+     a pseudo-element so it layers over whatever background the element has
+     (a gradient is also a background-image and would otherwise be replaced). */
+  .furrows {
+    position: relative;
+    isolation: isolate;
+  }
+  .furrows::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: repeating-radial-gradient(
+      circle at 105% -25%,
+      transparent 0,
+      transparent 58px,
+      rgb(255 255 255 / 0.07) 58px,
+      rgb(255 255 255 / 0.07) 59px
+    );
+  }
+  .skeleton {
+    @apply animate-shimmer rounded-lg;
+    background: linear-gradient(90deg, #e7ede8 25%, #f4f7f4 50%, #e7ede8 75%);
+    background-size: 200% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,14 +1,19 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:harvest/core/constants/app_constants.dart';
 import 'package:harvest/core/services/user_preferences_service.dart';
+import 'package:harvest/core/widgets/app_ui.dart';
 
 /// Smart Route Guard & Animated Splash Auth Gate.
-/// Displays the logo & brand animation on app launch,
-/// while seamlessly resolving auth state and local cached role.
+///
+/// Picks up exactly where the native launch screen leaves off (same forest
+/// ground, same mark, same position), then brings in the wordmark while it
+/// resolves auth state and the locally cached role.
 class AuthGateScreen extends StatefulWidget {
-  const AuthGateScreen({Key? key}) : super(key: key);
+  const AuthGateScreen({super.key});
 
   @override
   State<AuthGateScreen> createState() => _AuthGateScreenState();
@@ -16,34 +21,39 @@ class AuthGateScreen extends StatefulWidget {
 
 class _AuthGateScreenState extends State<AuthGateScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
-  late Animation<double> _scaleAnim;
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1500),
+  );
+
+  // The mark is already on screen from the native splash, so it only
+  // settles slightly; the text and progress line are what arrive.
+  late final Animation<double> _markScale = Tween(begin: 1.0, end: 1.06).animate(
+    CurvedAnimation(parent: _c, curve: const Interval(0, 0.55, curve: Curves.easeOutCubic)),
+  );
+  late final Animation<double> _furrows = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(0, 0.6, curve: Curves.easeOut),
+  );
+  late final Animation<double> _word = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(0.18, 0.62, curve: Curves.easeOutCubic),
+  );
+  late final Animation<double> _tagline = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(0.36, 0.8, curve: Curves.easeOutCubic),
+  );
+  late final Animation<double> _progress = CurvedAnimation(
+    parent: _c,
+    curve: const Interval(0.55, 1, curve: Curves.easeOut),
+  );
 
   bool _navigated = false;
 
   @override
   void initState() {
     super.initState();
-
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-
-    _fadeAnim = CurvedAnimation(
-      parent: _animController,
-      curve: Curves.easeOutCubic,
-    );
-
-    _scaleAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _animController,
-        curve: Curves.easeOutBack,
-      ),
-    );
-
-    _animController.forward();
+    _c.forward();
 
     // Start resolution and guarantee the splash is visible for ~1.8s
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -53,7 +63,7 @@ class _AuthGateScreenState extends State<AuthGateScreen>
 
   @override
   void dispose() {
-    _animController.dispose();
+    _c.dispose();
     super.dispose();
   }
 
@@ -122,110 +132,123 @@ class _AuthGateScreenState extends State<AuthGateScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: Stack(
-        children: [
-          // Background ambient gradient circles
-          Positioned(
-            top: -80,
-            right: -60,
-            child: Container(
-              width: 260,
-              height: 260,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primaryGreen.withOpacity(0.08),
-              ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppOverlays.onDark,
+      child: Scaffold(
+        // Same colour as android/.../values/colors.xml › launch_background
+        backgroundColor: const Color(0xFF16432A),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            FadeTransition(
+              opacity: _furrows,
+              child: const CustomPaint(painter: FurrowPainter()),
             ),
-          ),
-          Positioned(
-            bottom: -80,
-            left: -60,
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFFB26A3D).withOpacity(0.06),
-              ),
-            ),
-          ),
-          Center(
-            child: FadeTransition(
-              opacity: _fadeAnim,
+
+            // The mark: dead centre, the same size as on the native splash.
+            Center(
               child: ScaleTransition(
-                scale: _scaleAnim,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Brand App Logo
-                    Container(
-                      width: 104,
-                      height: 104,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.primaryGreen.withOpacity(0.28),
-                            blurRadius: 28,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(28),
-                        child: Image.asset(
-                          'assets/images/app_logo.png',
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Container(
-                            color: AppColors.primaryGreen.withOpacity(0.12),
-                            child: const Icon(
-                              Icons.eco_rounded,
-                              size: 64,
-                              color: AppColors.deepGreen,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'HarvestHub',
-                      style: TextStyle(
-                        fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.deepGreen,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Connecting donors, farmers & communities',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-                    const SizedBox(height: 42),
-                    const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          AppColors.primaryGreen,
-                        ),
-                      ),
-                    ),
-                  ],
+                scale: _markScale,
+                child: Image.asset(
+                  'assets/images/logo.png',
+                  width: 165,
+                  height: 165,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.eco_rounded,
+                    size: 96,
+                    color: AppColors.wheat,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+
+            // Wordmark and tagline arrive beneath it.
+            Align(
+              alignment: const Alignment(0, 0.42),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _Rise(
+                    animation: _word,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Harvest'),
+                          TextSpan(
+                            text: 'Hub',
+                            style: GoogleFonts.outfit(color: AppColors.wheat),
+                          ),
+                        ],
+                      ),
+                      style: GoogleFonts.outfit(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.8,
+                        color: Colors.white,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _Rise(
+                    animation: _tagline,
+                    child: Text(
+                      'Connecting donors, farmers & communities',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // A slim indeterminate line instead of a spinner.
+            Align(
+              alignment: const Alignment(0, 0.86),
+              child: FadeTransition(
+                opacity: _progress,
+                child: SizedBox(
+                  width: 120,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      minHeight: 3,
+                      backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(AppColors.wheat),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Rise extends StatelessWidget {
+  final Animation<double> animation;
+  final Widget child;
+
+  const _Rise({required this.animation, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) => Opacity(
+        opacity: animation.value,
+        child: Transform.translate(
+          offset: Offset(0, 14 * (1 - animation.value)),
+          child: child,
+        ),
       ),
     );
   }
